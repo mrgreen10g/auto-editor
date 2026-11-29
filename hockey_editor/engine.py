@@ -122,7 +122,7 @@ class Engine:
             limit=protected_tail-start
             spans=[(a,min(b,limit)) for a,b in spans if a<limit and min(b,limit)>a]
         spans=protect_spoken(spans,source,start)
-        keep=keep_ranges(end-start,spans,enabled=p.settings.cut_pauses)
+        keep=keep_ranges(end-start,spans,enabled=p.settings.cut_pauses,trim_edges=p.profile.endswith('_shorts'))
         if p.settings.cut_pauses:
             from .speech_cleanup import subtract_ranges
             cuts=[(max(0,frame(a-start)),min(frame(end-start),frame(b-start))) for l in source for a,b in l.omit if b>start and a<end]

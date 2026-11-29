@@ -38,3 +38,20 @@ class PauseRecoveryTests(unittest.TestCase):
   block=Block(script='В противостоянии Динамо Бунёдкор мой выбор один икс.')
   clean,cuts=remove_retakes([block],[segment('Противостояние Динамо.',0),segment('Противостояние Динамо будет кор мой выбор один икс.',8)])
   self.assertEqual(len(cuts),1);self.assertEqual(clean[0]['start'],8)
+ def test_shorts_remove_entire_silent_edges_but_keep_quiet_words(self):
+  words=segment('Первая важная фраза',17)
+  cleaned,cuts=acoustic_cleanup([words],[(16.8,19.5)],25,trim_edges=True)
+  self.assertIn((0.,16.8-.08),cuts)
+  self.assertIn((19.5+.08,25),cuts)
+  from hockey_editor.speech_cleanup import subtract_ranges
+  keep=subtract_ranges([(0.,25)],cuts)
+  self.assertGreater(keep[0][0],16)
+  self.assertLess(keep[-1][1],20)
+  for w in cleaned[0]['words']:
+   self.assertTrue(any(a<=w['start'] and b>=w['end'] for a,b in keep))
+ def test_no_orphan_edge_frames_after_quiet_detection(self):
+  from hockey_editor.timeline import keep_ranges
+  keep=keep_ranges(25,[(0,17),(20,25)],trim_edges=True)
+  self.assertGreater(keep[0][0],16)
+  self.assertLess(keep[-1][1],21)
+  self.assertEqual(keep_ranges(25,[(0,17)],enabled=False,trim_edges=True),[(0,25)])

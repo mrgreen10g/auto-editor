@@ -96,12 +96,12 @@ def game_transitions(plan):
         tail=frame(clips[i+1].start-c.end) if after else 0
         yield c,tail,before,after
 
-def keep_ranges(duration,silences,fps=30,enabled=True):
+def keep_ranges(duration,silences,fps=30,enabled=True,trim_edges=False):
     total=round(duration*fps);cur=0;keep=[]
     if enabled:
         for a,b in silences:
             if b-a<.30:continue
-            lo=max(cur,round((a+.12)*fps));hi=min(total,round((b-.10)*fps))
+            lo=max(cur,0 if trim_edges and a<=.001 else round((a+.12)*fps));hi=min(total,total if trim_edges and b>=duration-.001 else round((b-.10)*fps))
             if hi<=lo:continue
             if lo>cur:keep.append((cur/fps,lo/fps))
             cur=hi

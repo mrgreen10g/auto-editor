@@ -5,7 +5,7 @@ import numpy as np
 from scipy.signal import correlate
 from .media import run,probe,Cancelled,audio_stream
 
-REVISION='mic-sync-v4'
+REVISION='mic-sync-v5-window-coverage'
 
 def envelope(path,work,cancel):
     target=work/(hashlib.sha256(str(path).encode()).hexdigest()[:16]+'.wav')
@@ -31,7 +31,12 @@ def measure(camera,mic):
         best=int(np.argmax(scores));score=float(scores[best])
         if score>=.55:anchors.append((start/100+6,best/100+6,score))
     if len(anchors)<4:raise ValueError('Не удалось уверенно сопоставить микрофон с камерой. Проверьте, что выбрана та же запись.')
-    a=np.array(anchors);best=None
+    a=np.array(anchors)
+    # Quiet handling noise can correlate weakly after zero-padding and invent
+    # clock drift. Fit the consistently strong speech matches when available.
+    strong=a[a[:,2]>=max(.55,float(a[:,2].max())-.12)]
+    if len(strong)>=4 and np.ptp(strong[:,0])>=20:a=strong
+    best=None
     for i in range(len(a)):
         for j in range(i+1,len(a)):
             if a[j,0]-a[i,0]<20:continue
@@ -42,9 +47,19 @@ def measure(camera,mic):
     if best is None or best.sum()<4:raise ValueError('Записи расходятся: возможны монтажные разрывы или другая запись микрофона.')
     rate,offset=np.polyfit(a[best,0],a[best,1],1)
     residual=np.abs(a[best,1]-(rate*a[best,0]+offset))
-    coverage=(a[best,0].max()-a[best,0].min())/(len(camera)/100)
+    # Anchors are window CENTRES. Each confirms six seconds on either side;
+    # counting only centre distance rejected valid short recordings with quiet edges.
+    covered_start=max(0.,a[best,0].min()-size/200)
+    covered_end=min(len(camera)/100,a[best,0].max()+size/200)
+    coverage=(covered_end-covered_start)/(len(camera)/100)
     if coverage<.65 or residual.max()>.06 or best.sum()<len(a)*.75:
         raise ValueError('Не подтверждена синхронизация по всей записи. Проверьте отсутствие вырезанных фрагментов.')
+    # Avoid a needless time stretch when estimated drift is below the envelope
+    # resolution across the complete recording. Preserve real clock drift.
+    if abs(rate-1)*len(camera)/100<=.015:
+        fixed_offset=float(np.median(a[best,1]-a[best,0]))
+        fixed_residual=np.abs(a[best,1]-(a[best,0]+fixed_offset))
+        if fixed_residual.max()<=.06:rate=1.;offset=fixed_offset;residual=fixed_residual
     return dict(rate=float(rate),offset=float(offset),max_error=float(residual.max()),anchors=int(best.sum()),coverage=float(coverage))
 
 def prepare(camera,microphone,cache,cancel,log):
@@ -61,7 +76,8 @@ def prepare(camera,microphone,cache,cancel,log):
     # Missing microphone lead/tail becomes silence; camera sound is never mixed in.
     trim=max(0,offset);delay=max(0,-offset/rate)
     pcm=work/'tempo.wav';aligned=work/'aligned.wav'
-    run(['-y','-i',microphone,'-map',audio_stream(microphone),'-vn','-af',f'atrim=start={trim:.9f},asetpts=PTS-STARTPTS,atempo={rate:.12f}',
+    tempo='' if rate==1. else f',atempo={rate:.12f}'
+    run(['-y','-i',microphone,'-map',audio_stream(microphone),'-vn','-af',f'atrim=start={trim:.9f},asetpts=PTS-STARTPTS{tempo}',
          '-ac','2','-ar','48000','-c:a','pcm_s16le',pcm],cancel)
     # Materialize delay as PCM samples, never as an empty timestamp interval.
     import wave

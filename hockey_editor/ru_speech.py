@@ -179,7 +179,7 @@ def prepare(project,blocks,cache,cancel,log):
         regions,duration=acoustic_evidence(project,cache,cancel,log)
         from .speech_retry import improve
         segments=improve(project,segments,regions,duration,cache,cancel,log)
-        segments,pauses=acoustic_cleanup(segments,regions,duration)
+        segments,pauses=acoustic_cleanup(segments,regions,duration,trim_edges=project.profile.endswith('_shorts'))
         segments,cuts=remove_retakes(blocks,segments)
         retake_count=len(cuts)
         if pauses:log(f'Подтверждено длинных пауз без речи: {len(pauses)}.')

@@ -45,3 +45,24 @@ class MicrophoneTests(unittest.TestCase):
             result=measure(envelope(cam,work,cancel),envelope(target,work,cancel))
             self.assertAlmostEqual(result['offset'],0,delta=.04)
             self.assertAlmostEqual(result['rate'],1,delta=.0005)
+    def test_short_recording_quiet_head_and_tail_are_not_missing_sync(self):
+        rng=np.random.default_rng(2026)
+        camera=np.r_[np.zeros(1700),rng.normal(size=4500),np.zeros(1400)]
+        microphone=camera[914:-300]
+        result=measure(camera,microphone)
+        self.assertAlmostEqual(result['offset'],-9.14,delta=.01)
+        self.assertEqual(result['rate'],1.)
+        self.assertGreaterEqual(result['coverage'],.65)
+    def test_edit_in_middle_is_still_rejected(self):
+        rng=np.random.default_rng(42)
+        camera=np.r_[np.zeros(1000),rng.normal(size=6500),np.zeros(800)]
+        mic=np.r_[camera[400:4000],camera[4500:]]
+        with self.assertRaises(ValueError):measure(camera,mic)
+    def test_weaker_edge_noise_does_not_invent_clock_drift(self):
+        rng=np.random.default_rng(2029)
+        camera=rng.normal(size=7800);mic=camera.copy()
+        mic[:600]=np.roll(camera[:600],8)+rng.normal(scale=.7,size=600)
+        mic[-600:]=np.roll(camera[-600:],-6)+rng.normal(scale=.7,size=600)
+        result=measure(camera,mic)
+        self.assertEqual(result['rate'],1.)
+        self.assertAlmostEqual(result['offset'],0,delta=.01)

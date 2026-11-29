@@ -112,7 +112,7 @@ def subtract_ranges(keep,cuts):
     return keep
 
 
-def acoustic_cleanup(segments,regions,duration):
+def acoustic_cleanup(segments,regions,duration,trim_edges=False):
     """Constrain stretched ASR words; short quiet words remain protected.
 
     This changes edit intervals only, never audio samples or gain.
@@ -138,7 +138,7 @@ def acoustic_cleanup(segments,regions,duration):
         if a-cursor>=.9:gaps.append((cursor,a))
         cursor=max(cursor,b)
     if duration-cursor>=.9:gaps.append((cursor,duration))
-    return result,[(a+.08,b-.08) for a,b in gaps if b-a>=1.]
+    return result,[(0. if trim_edges and a==0 else a+.08, duration if trim_edges and b==duration else b-.08) for a,b in gaps if b-a>=1.]
 
 
 def acoustic_evidence(project,cache,cancel,log):
