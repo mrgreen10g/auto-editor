@@ -129,7 +129,12 @@ def check():
                 bridge.inputs=Inputs(bridge,root/'draft-index.json')
                 app.restore_plan=lambda:None;app.status.set=lambda value:None
                 original_host=app.project.host
-                click('#inputTab');click('#chooseInputParent')
+                click('#inputTab')
+                expect(page.locator('#inputSpeaker option')).to_have_text(['Сардор лонг','Сардор шортс','Егор лонг','Егор шортс'])
+                page.locator('#inputSpeaker').select_option('ru_long')
+                expect(page.locator('#inputProfile option').first).to_have_attribute('value','ru_football')
+                page.locator('#inputProfile').select_option('ru_hockey')
+                click('#chooseInputParent')
                 # Navigate via the authenticated picker to the fixture's parent.
                 mobile_folder=root/'Телефон выпуск';mobile_folder.mkdir();page.locator('#inputParent').evaluate('(e,p)=>{e.value=p}',str(mobile_folder))
                 click('#inputCloseBrowser');click('#chooseInputParent');click('#inputUseFolder')
