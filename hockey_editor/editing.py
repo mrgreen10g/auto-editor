@@ -29,7 +29,7 @@ def project_edit_key(project, index):
         p=Path(path)
         if not p.is_file(): return [str(p),'missing']
         st=p.stat();return [str(p.resolve()),st.st_size,st.st_mtime_ns]
-    if project.profile.startswith('ru_combat'):block['combat_facts_revision']=['v1',project.settings.informative_cards]
+    if project.profile.startswith(('ru_combat','uz_combat')):block['combat_facts_revision']=['v2-uz',project.settings.informative_cards]
     if project.profile in ('ru_football','ru_football_shorts'):block['facts_revision']=['v2-shorts',project.settings.informative_cards]
     structural={k:getattr(project.settings,k) for k in ('cut_pauses','insert_frequency','auto_rotate','rotate','mirror_host','use_manual_clips','allow_other_matches')}
     if project.settings.insert_frequency=='low':structural['insert_limit']='whole-video-10-v1'
@@ -37,7 +37,7 @@ def project_edit_key(project, index):
         clip['path']=identity(clip['path'])
         if clip.get('origin_path'):clip['origin_path']=identity(clip['origin_path'])
     if project.profile.endswith('_shorts'):
-        structural['shorts_revision']='ru-longform-cta-v4'
+        structural['shorts_revision']='longform-cta-v5-uz'
         structural['telegram_asset']=identity(project.assets.get('telegram',''))
     data=['workflow-0.8.9rc6',block,structural,identity(project.host),
           [(m.id,m.home,m.away,identity(m.path),m.score_box) for m in project.matches if m.id in block['match_ids']]]

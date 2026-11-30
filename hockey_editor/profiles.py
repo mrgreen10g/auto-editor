@@ -6,7 +6,10 @@ PROFILES={'ru':[('ru_hockey','Хоккей · лонг'),('ru_cs','Counter-Strik
           'uz':[('uz_football','Футбол · лонг'),('uz_hockey','Хоккей · лонг'),('uz_combat','Бои · лонг'),('uz_combat_shorts','Бои · Shorts'),('uz_football_shorts','Футбол · Shorts'),('uz_hockey_shorts','Хоккей · Shorts')]}
 
 
-SPEAKER_GROUPS=[('ru_long','РУ лонг'),('ru_shorts','РУ шортс'),('uz_long','УЗ лонг'),('uz_shorts','УЗ шортс')]
+SPEAKER_GROUPS=[('uz_long','Сардор лонг'),('uz_shorts','Сардор шортс'),('ru_long','Егор лонг'),('ru_shorts','Егор шортс')]
+# Internal profile IDs preserve compatibility with projects and asset kits.
+for _language,_formats in PROFILES.items():
+    _formats.sort(key=lambda item: (0 if 'football' in item[0] and 'top5' not in item[0] else 1 if 'combat' in item[0] else 2))
 def group_for(profile):
     return ('uz' if profile.startswith('uz_') else 'ru')+('_shorts' if profile.endswith('_shorts') else '_long')
 def group_profiles(group):

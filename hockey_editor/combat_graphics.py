@@ -69,7 +69,7 @@ def card_image(card,path,language='uz'):
     if language=='ru':label={'РАЗБОР МАТЧА':'РАЗБОР БОЯ','СМЕНА МАТЧА':'СЛЕДУЮЩИЙ БОЙ','ИТОГИ ВЫПУСКА':'ИТОГИ'}.get(card.title,card.title)
     im=surface(width,height);d=ImageDraw.Draw(im)
     top=195 if transition else 0
-    d.rectangle((0,top,width,top+58),fill=PAPER)
+    d.rectangle((0,top,width,top+58),fill=INK)
     d.rectangle((0,top,8,top+58),fill=RED)
     d.text((27,top+17),label,font=font(20,True),fill='white')
     glove(d,width-57,top+7,.65,RED)
@@ -125,7 +125,7 @@ def portrait_card(card,path,language='uz'):
         height=66+len(body)*(size+7)+(30 if card.fixture else 0)
     if language=='ru':label={'РАЗБОР МАТЧА':'РАЗБОР БОЯ','СМЕНА МАТЧА':'СЛЕДУЮЩИЙ БОЙ','ИТОГИ ВЫПУСКА':'ИТОГИ'}.get(card.title,card.title)
     im=surface(width,height);d=ImageDraw.Draw(im)
-    d.rectangle((0,0,width,47),fill=PAPER);d.text((24,13),label,font=font(17,True),fill=PAPER)
+    d.rectangle((0,0,width,47),fill=INK);d.text((24,13),label,font=font(17,True),fill=PAPER)
     glove(d,width-47,5,.47,RED)
     if pair:
         for name,x in zip(names,(143,465)):d.text((x,97),name,font=font(size,True),anchor='mm',fill=PAPER)

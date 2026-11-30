@@ -151,16 +151,18 @@ def framing_cards_uz(project,block,lines,duration):
                 cards.append(Card(line.start,line.end,'ПРОГНОЗ',text,i,forecast_id=owner.uid));seen.add(owner.uid);continue
             if 'obuna' in t or 'layk bos' in t:
                 asset=project.assets.get('subscribe','')
-                if not asset and project.profile=='uz_football_shorts':continue
+                if not asset and project.profile.endswith('_shorts'):continue
                 if not asset:raise ValueError('Добавьте анимацию подписки узбекского ведущего.')
                 end=frame(line.start+probe(asset)['duration'])
                 cards.append(Card(line.start,end,'ПОДПИСКА','Obuna bo‘ling',i,asset))
             if 'izoh' in t or 'komment' in t:
                 question=re.split(r'[:—]',line.text,maxsplit=1)[-1].strip()
                 cards.append(Card(line.start,line.end,'ВОПРОС ЗРИТЕЛЯМ',question,i))
-    missing=[b.title for b in analyses if b.uid not in seen]
+    from .shorts_cta import teaser
+    closing_cta=block.kind=='outro' and teaser(project)
+    missing=[] if closing_cta else [b.title for b in analyses if b.uid not in seen]
     if missing:raise SpeechIssue(('В начале не найдены пары: ' if block.kind=='intro' else 'В итогах не найдены повторы ставок: ')+', '.join(missing))
-    if block.kind=='outro' and (not lines or not re.search(r"ko'rishguncha|xayr|omon bo'ling",norm(lines[-1].text))):
+    if block.kind=='outro' and not closing_cta and (not lines or not re.search(r"ko'rishguncha|xayr|omon bo'ling",norm(lines[-1].text))):
         raise SpeechIssue('Последняя строка завершения должна содержать полное прощание ведущего.')
     result=[]
     for card in cards:
@@ -189,7 +191,7 @@ def asr_framing_cards(project,block,lines,duration):
         if block.kind=='outro':
             if 'obuna' in t or 'layk bos' in t:
                 asset=project.assets.get('subscribe','')
-                if not asset and project.profile=='uz_football_shorts':continue
+                if not asset and project.profile.endswith('_shorts'):continue
                 if not asset:raise ValueError('Добавьте анимацию подписки узбекского ведущего.')
                 end=frame(line.start+probe(asset)['duration'])
                 cards.append(Card(line.start,end,'ПОДПИСКА','Obuna bo‘ling',i,asset))

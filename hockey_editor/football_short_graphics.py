@@ -41,6 +41,11 @@ def image(card,path,data=None,accent=None):
             labels=[' '.join(labels)]
             while size_label>9 and d.textlength(labels[0],font=font(size_label))>cell-16:size_label-=1
         d.text((x+8,y+44),labels[0],font=font(size_label),fill='#bdd0db')
+        if data.get('sport')=='combat' and re.fullmatch(r'\d+(?:[.,]\d+)?%',item['value']):
+            percent=float(item['value'].rstrip('%').replace(',','.'))
+            if 0<=percent<=100:
+                d.rectangle((x+8,y+38,x+cell-8,y+40),fill='#29424c')
+                d.rectangle((x+8,y+38,x+8+(cell-16)*percent/100,y+40),fill=accent)
     for i,line in enumerate(lines):
         x=22;y=top+i*(size+6)
         for piece in re.split(r'(\d+(?:[,:.]\d+)?%?)',line):

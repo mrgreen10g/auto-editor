@@ -147,10 +147,10 @@ def card_image(card, path, logos=None,profile='ru_hockey'):
 
 
 def _card_image(card, path, logos=None,profile='ru_hockey'):
-    if profile.startswith('ru_') and profile.endswith('_shorts') and card.title=='ПОЛНЫЙ РАЗБОР':
+    if profile.endswith('_shorts') and card.title=='ПОЛНЫЙ РАЗБОР':
         from .shorts_cta import image
-        return image(card,path)
-    if profile.startswith('ru_combat') and card.visual and card.visual.get('sport')=='combat':
+        return image(card,path,language='uz' if profile.startswith('uz_') else 'ru')
+    if profile.startswith(('ru_combat','uz_combat')) and card.visual and card.visual.get('sport')=='combat':
         from .combat_facts import image
         return image(card,path,shorts=profile.endswith('_shorts'))
     if profile in ('ru_football_shorts','uz_football_shorts') and card.visual:

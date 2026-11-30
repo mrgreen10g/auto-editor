@@ -114,7 +114,7 @@ def active_blocks(project):return [b for b in [project.intro,*project.blocks,pro
 
 def speech_key(project):
     from .uz_speech import recording_key
-    return hashlib.sha256(json.dumps(['combat-shorts-v2-content-guard' if project.profile=='uz_combat_shorts' else 'combat-speech-v7-content-guard',recording_key(project),project.recording_times,[(b.uid,b.title,b.script,b.forecast,b.featured_pairs) for b in active_blocks(project)]],ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(['combat-shorts-v3-cta' if project.profile=='uz_combat_shorts' else 'combat-speech-v8-information',recording_key(project),project.recording_times,[(b.uid,b.title,b.script,b.forecast,b.featured_pairs) for b in active_blocks(project)]],ensure_ascii=False).encode()).hexdigest()
 
 
 def spoken_segments(segments):
@@ -309,7 +309,8 @@ def framing_cards(project,block,lines,duration):
         if 'telegram' in heard and project.assets.get('telegram'):cards.append(Card(line.start,line.end,'ТЕЛЕГРАМ','Telegram',i,project.assets['telegram']))
         if ('obuna' in heard or 'layk' in heard) and project.assets.get('subscribe'):
             asset=project.assets['subscribe'];cards.append(Card(line.start,line.start+probe(asset)['duration'],'ПОДПИСКА','Obuna bo‘ling',i,asset))
-    if block.kind=='outro':
+    from .shorts_cta import teaser
+    if block.kind=='outro' and not teaser(project):
         for b in project.blocks:
             text=forecast_text(b)
             if b.uid not in seen and text:cards.append(Card(max(0,duration-4),duration,'ПРОГНОЗ',text,forecast_id=b.uid,review_reason='Повтор ставки не найден. Проверьте время.'))

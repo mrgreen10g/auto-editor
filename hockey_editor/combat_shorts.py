@@ -34,6 +34,9 @@ def pair_title(value):
 
 def parse_script(text):
     values=[r.replace('**','') for r in rows(text)]
+    from .shorts_cta import outro_start
+    closing=outro_start(values)
+    if closing is not None:values.insert(closing,'YAKUN')
     if not any(re.match(ANNOUNCEMENT,r.translate(str.maketrans({c:"'" for c in '’‘ʻʼ`'})),re.I) for r in values):
         from .combat import parse_script as long_parse
         intro,blocks,outro=long_parse(text)
@@ -80,6 +83,8 @@ def spoken_ranges(project,segments,duration):
     bounds=([0.] if project.intro.script.strip() else [])+starts
     if project.outro.script.strip():
         ending=next((w['start'] for w in words if w['start']>starts[-1]+.5 and re.fullmatch(r'demak[:,.!]?',norm(w['word']).strip())),None)
+        from .shorts_cta import spoken_outro_start,teaser
+        if teaser(project):ending=spoken_outro_start(segments,starts[-1]+.5,project.outro.script)
         if ending is None:return None
         bounds.append(ending)
     spans=list(zip(bounds,bounds[1:]+[duration]))
@@ -107,7 +112,8 @@ def framing_cards(project,block,lines,duration):
             b=line.end if j+1==len(claims) else line.start+(line.end-line.start)*claims[j+1][0]/count
             if b-a<.15:continue
             cards.append(Card(a,b,'ПРОГНОЗ',owner.forecast,i,forecast_id=owner.uid,fixture=owner.title));seen.add(owner.uid)
+    from .shorts_cta import teaser
     for owner in project.blocks:
-        if owner.forecast and owner.uid not in seen:
+        if not teaser(project) and owner.forecast and owner.uid not in seen:
             cards.append(Card(max(0,duration-4),duration,'ПРОГНОЗ',owner.forecast,forecast_id=owner.uid,fixture=owner.title,review_reason='Повтор ставки не найден. Проверьте время.'))
     return cards,warnings

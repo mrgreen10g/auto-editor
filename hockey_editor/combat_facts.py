@@ -73,6 +73,9 @@ def enrich(block,lines,cards):
  return sorted([c for c in result if c.end-c.start>=.15],key=lambda c:c.start)
 
 def image(card,path,shorts=False):
- data=card.visual if card.visual and card.visual.get('source')==card.text else visual(card.text,card.title)
+ if card.visual and card.visual.get('language')=='uz':
+  from .uz_combat_facts import visual as rebuild
+ else:rebuild=visual
+ data=card.visual if card.visual and card.visual.get('source')==card.text else rebuild(card.text,card.title)
  from . import fact_graphics,football_short_graphics
  return (football_short_graphics if shorts else fact_graphics).image(card,path,data=data,accent='#ffbd69')

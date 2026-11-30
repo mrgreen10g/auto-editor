@@ -77,6 +77,9 @@ def parse(text, profile, pair_hints=()):
         body=lines[end+1:stop]
         if n==len(boundaries)-1:
             split=next((j for j,row in enumerate(body) if key(row) in OUTRO|{'итоги','итог','вывод','заключение'} or re.match(r'^(?:demak\b.*(?:bugun.*tahlil qildik|tanlovlar.*takror|yakunlaymiz)|demak\s*[,,:—–-]?\s*(?:mening\s+|bizning\s+)?tanlovlar(?:im|imiz)?\s*[:.!]?$|итак\b|подвед[её]м итоги\b|повторю\s+(?:\w+\s+)?(?:основны\w*\s+)?прогноз)',key(row))),None)
+            if split is None and language=='uz' and profile.endswith('_shorts'):
+                from .shorts_cta import outro_start
+                split=outro_start(body)
             if split is not None:
                 outro.script=clean('\n'.join(body[split:])).strip();body=body[:split]
         # Keep spoken announcements, but omit editorial pair headings and markers.
@@ -105,6 +108,9 @@ def repair_premature_outro(project):
     if not project.outro.script.strip():
         rows=project.blocks[-1].script.splitlines()
         boundary=next((i for i,row in enumerate(rows) if i>0 and (key(row) in OUTRO or re.fullmatch(r'demak\s*[,,:—–-]?\s*(?:mening\s+|bizning\s+)?tanlovlar(?:im|imiz)?\s*[:.!]?',key(row)))),None)
+        if boundary is None and project.profile.endswith('_shorts'):
+            from .shorts_cta import outro_start
+            boundary=outro_start(rows)
         if boundary is not None:
             project.blocks[-1].script='\n'.join(rows[:boundary])
             project.outro.script='\n'.join(rows[boundary:])

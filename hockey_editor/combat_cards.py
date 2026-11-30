@@ -85,6 +85,18 @@ def confidence(card,line,block,project):
     heard=line.recognized if line else ''
     if not heard:return 'Не найдена речь для этой плашки. Проверьте время.'
     if line and 'Не подтверждены границы' in line.review_reason:return line.review_reason
+    if card.visual and card.visual.get('sport')=='combat' and card.visual.get('language')=='uz':
+        from .uz_combat_facts import digits,visual
+        evidence=[w for w in line.words if 'probability' in w]
+        if evidence and any(float(w['probability'])<.45 and re.search(r'\d',digits(w['word'])) for w in evidence):
+            return 'Число распознано неуверенно. Сверьте показатель с записью и сценарием.'
+        if len(evidence)>=4 and sum(float(w['probability']) for w in evidence)/len(evidence)<.55:
+            return 'Речь на этом фрагменте распознана неуверенно. Проверьте факт и время.'
+        if visual(card.text,card.title)['metrics']!=visual(heard,card.title)['metrics']:
+            return 'Числа или смысл показателя не подтверждены речью. Проверьте плашку.'
+        if line.review_reason:return line.review_reason
+        if coverage(digits(card.text),digits(heard))>=.78:return ''
+        return 'Факт или его время распознаны неуверенно. Проверьте эту плашку.'
     if card.title=='ТЕЛЕГРАМ':return '' if 'telegram' in norm(heard) else 'Проверьте время призыва Telegram.'
     if card.title=='ПОДПИСКА':return '' if re.search(r'obuna|layk|like',norm(heard)) else 'Проверьте время подписки.'
     if card.title=='РАЗБОР МАТЧА':return '' if pair_in(card.text,heard) else 'Имена пары распознаны неуверенно. Проверьте время.'

@@ -97,6 +97,9 @@ def parse(text, sport):
             index=declared;single=declared;first=pos
     single = single[0] if len(single) == 1 else None
     body_rows = values[first if first is not None else 0:]
+    from .shorts_cta import outro_start
+    closing=outro_start(body_rows)
+    if closing is not None:body_rows.insert(closing,'YAKUN')
     from .folder_import import pair_key
     explicit_pairs=set()
     for row in body_rows:
@@ -105,7 +108,7 @@ def parse(text, sport):
         title=fixture(heading,sport)
         if title:
             explicit_pairs.add(pair_key(spoken_fixture(heading,sport) or title,'uz_'+sport))
-    ordinal_headings={r for r in body_rows if sport=='football' and r.isupper() and spoken_fixture(r,sport)}
+    ordinal_headings={r for r in body_rows if sport in ('football','combat') and r.isupper() and spoken_fixture(r,sport)}
     if not any(key(r).startswith('birinchi ') for r in ordinal_headings):ordinal_headings=set()
     intro = Block(title='Boshlanish', uid='intro', kind='intro', language='uz', sport=sport)
     outro = Block(title='Yakun', uid='outro', kind='outro', language='uz', sport=sport)

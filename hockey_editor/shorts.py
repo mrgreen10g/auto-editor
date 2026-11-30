@@ -50,6 +50,9 @@ def parse_script(text,sport="football"):
             raise ValueError('Не удалось прочитать пару в строке: '+line+' Укажите два названия команд через «va» или тире.')
     if not headers:raise ValueError('Не найдены представления матчей. Например: Birinchi o‘yin — Xorvatiya va Angliya.')
     end=next((i for i in range(headers[-1][0]+1,len(rows)) if re.match(r'^(?:Demak|Xulosa|Yakuniy tanlovlar|Tanlovlarni takror)',rows[i],re.I)),None)
+    from .shorts_cta import outro_start
+    closing=outro_start(rows)
+    if closing is not None and closing>headers[-1][0]:end=closing
     if end is None:raise ValueError('Не найдены итоги шортса. Отделите их строкой Demak: или YAKUNIY TANLOVLAR.')
     intro=[]
     for line in rows[:headers[0][0]]:
@@ -91,6 +94,10 @@ def sections(project,segments):
         if not choices:raise ValueError('Не найдено представление пары в шортсе: '+block.title+'. Укажите таймкоды записи.')
         starts.append(min(choices));floor=starts[-1]+1
     ending=next((unit[0]['start'] for unit in units if unit[0]['start']>starts[-1]+1 and ((recap_cue(' '.join(w['word'] for w in unit)) and not re.search(r'tanlovim|yakuniy.*g.alab',norm(' '.join(w['word'] for w in unit)))) or norm(unit[0]['word']).rstrip(':,.')=='demak')),None)
+    from .shorts_cta import spoken_outro_start,teaser
+    if teaser(project):
+        closing=spoken_outro_start(segments,starts[-1]+1,project.outro.script)
+        if closing is not None:ending=closing
     if ending is None:raise ValueError('Не найдены итоги шортса. Укажите таймкод концовки.')
     bounds=[words[0]['start'],*starts,ending,words[-1]['end']]
     if any(b-a<.15 for a,b in zip(bounds,bounds[1:])):raise ValueError('Границы шортса пересекаются. Проверьте таймкоды.')
@@ -153,9 +160,9 @@ def finish_cards(project,block,lines,cards,inserts,duration):
         if card.title=='ПРОГНОЗ' and block.kind=='outro':
             owner=next((b for b in project.blocks if b.uid==card.forecast_id),None)
             if owner:card.fixture=owner.title
-    if project.profile.startswith('ru_'):
+    if project.profile.endswith('_shorts'):
         from .shorts_cta import cards as invitation_cards,TITLE
-        for invitation in invitation_cards(lines,duration):
+        for invitation in invitation_cards(lines,duration,script=block.script):
             cards=[c for c in cards if c.asset or c.end<=invitation.start or c.start>=invitation.end]
             cards.append(invitation)
     priorities={'ТЕЛЕГРАМ':6,'ПОЛНЫЙ РАЗБОР':5,'ПРОГНОЗ':4,'РАЗБОР МАТЧА':3,'ПОДПИСКА':2}
