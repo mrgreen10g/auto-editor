@@ -41,6 +41,8 @@ class App(EpisodeMixin,MatchMixin):
         from .keyboard import install
         install(root)
         root.title(f'Auto Editor {__version__}')
+        from .desktop_art import install_icon
+        install_icon(root)
         w, h = min(1220, root.winfo_screenwidth() - 60), min(860, root.winfo_screenheight() - 100)
         root.geometry(f'{w}x{h}')
         root.minsize(min(960, w), min(640, h))
@@ -115,8 +117,10 @@ class App(EpisodeMixin,MatchMixin):
         brand.pack(fill='x', padx=22, pady=(28, 22))
         logo = tk.Canvas(brand, width=36, height=36, bg=ui.NAV, highlightthickness=0)
         logo.pack(anchor='w', pady=(0, 14))
-        logo.create_oval(1, 1, 35, 35, fill='#4CD8B1', outline='')
-        logo.create_polygon(14, 9, 26, 18, 14, 27, fill=ui.NAV)
+        from .desktop_art import logo as logo_image
+        from PIL import ImageTk
+        self.brand_icon=ImageTk.PhotoImage(logo_image(36),master=self.root)
+        logo.create_image(18,18,image=self.brand_icon)
         tk.Label(brand, text='AUTO\nEDITOR', bg=ui.NAV, fg='white',
                  font=('Segoe UI', 15, 'bold'), justify='left').pack(anchor='w')
         tk.Label(brand, text=f'Версия {__version__}  /  Windows', bg=ui.NAV, fg=ui.NAV_MUTED,
@@ -125,26 +129,24 @@ class App(EpisodeMixin,MatchMixin):
                  font=('Segoe UI', 8, 'bold')).pack(anchor='w', padx=22, pady=(6, 12))
         self.nav = {}
         for key, title in [('materials', '1   Материалы'), ('review', '2   Проверка'), ('export', '3   Экспорт')]:
-            b = tk.Button(rail, text=title, command=lambda k=key: self.show_page(k),
-                          bg=ui.NAV, fg=ui.NAV_MUTED, activebackground='#244452',
-                          activeforeground='white', bd=0, relief='flat', anchor='w',
-                          padx=16, pady=13, cursor='hand2', font=('Segoe UI', 11),
-                          highlightthickness=0)
+            b = ttk.Button(rail, text=title, command=lambda k=key: self.show_page(k),style='Nav.TButton',cursor='hand2')
             b.pack(fill='x', padx=10, pady=3)
             self.nav[key] = b
         bottom = tk.Frame(rail, bg=ui.NAV)
         bottom.pack(side='bottom', fill='x', padx=20, pady=24)
         self.settings_nav = tk.Button(bottom, text='Оформление и звук', command=lambda: self.show_page('settings'),
-                                      bg=ui.NAV, fg='white', activebackground='#244452', activeforeground='white',
+                                      bg=ui.NAV, fg='white', activebackground=ui.PALE, activeforeground='white',
                                       bd=0, anchor='w', pady=10, cursor='hand2', font=('Segoe UI', 10))
         self.settings_nav.pack(fill='x')
-        self.downloads_nav=tk.Button(bottom,text='YouTube · скачивание',command=lambda:self.show_page('downloads'),bg=ui.NAV,fg='white',activebackground='#244452',activeforeground='white',bd=0,anchor='w',pady=10,cursor='hand2',font=('Segoe UI',10))
+        self.downloads_nav=tk.Button(bottom,text='YouTube · скачивание',command=lambda:self.show_page('downloads'),bg=ui.NAV,fg='white',activebackground=ui.PALE,activeforeground='white',bd=0,anchor='w',pady=10,cursor='hand2',font=('Segoe UI',10))
         self.downloads_nav.pack(fill='x',before=self.settings_nav)
-        tk.Frame(bottom, bg='#2C4350', height=1).pack(fill='x', pady=12)
+        tk.Frame(bottom, bg=ui.LINE, height=1).pack(fill='x', pady=12)
         tk.Label(bottom, text='Всё на вашем компьютере', bg=ui.NAV, fg=ui.NAV_MUTED,
                  font=('Segoe UI', 8)).pack(anchor='w')
         tk.Label(bottom, textvariable=self.project_label, bg=ui.NAV, fg=ui.NAV_MUTED,
                  font=('Segoe UI', 8), wraplength=165, justify='left').pack(anchor='w', pady=(6, 0))
+        from .desktop_art import SportBadge
+        self.sport_badge=SportBadge(rail)
         main = ttk.Frame(self.root, padding=(26, 20, 20, 14))
         main.pack(side='left', fill='both', expand=True)
         bar = ttk.Frame(main)
@@ -160,6 +162,8 @@ class App(EpisodeMixin,MatchMixin):
         self.speakerbox.bind('<<ComboboxSelected>>',self.switch_speaker)
         self.profilebox=ttk.Combobox(profilebar,state='readonly',width=28)
         self.profilebox.pack(side='left');self.controls.append(self.profilebox)
+        self.format_badge=ttk.Label(profilebar,text='16:9',padding=(8,0),foreground=ui.TEAL,font=('Segoe UI',10,'bold'))
+        self.format_badge.pack(side='left',padx=(8,0))
         self.profilebox.bind('<<ComboboxSelected>>',self.switch_profile)
         ui.Tooltip(self.profilebox,'Язык речи и плашек, вид спорта и отдельные материалы канала. Футбол: очные и архивные встречи для каждого разбора.')
         context=ttk.Frame(main);context.pack(fill='x',pady=(0,12))
@@ -184,6 +188,8 @@ class App(EpisodeMixin,MatchMixin):
         self.pages = {}
         self.footer = ttk.Frame(main)
         self.footer.pack(side='bottom', fill='x', pady=(12, 0), before=self.deck)
+        from .desktop_art import GradientShell
+        self.gradient_shell=GradientShell(self.root,main,[bar,profilebar,context,self.heading,self.subtitle,self.footer])
 
     def scrollable(self, key):
         page = ui.ScrollPage(self.deck)
@@ -221,7 +227,7 @@ class App(EpisodeMixin,MatchMixin):
         field = ttk.Frame(script, style='Card.TFrame')
         field.pack(fill='both', expand=True)
         self.script = tk.Text(field, height=7, wrap='word', font=('Segoe UI', 11), undo=True,
-                              bg='#FAFCFD', fg=ui.INK, insertbackground=ui.TEAL,
+                              bg=ui.WHITE, fg=ui.INK, insertbackground=ui.TEAL,
                               relief='flat', highlightthickness=1, highlightbackground=ui.LINE,
                               highlightcolor=ui.TEAL, padx=12, pady=10, spacing1=3, spacing3=3)
         sb = ttk.Scrollbar(field, command=self.script.yview)
@@ -472,11 +478,10 @@ class App(EpisodeMixin,MatchMixin):
         self.heading.configure(text=title)
         self.subtitle.configure(text=sub)
         for name, button in self.nav.items():
-            button.configure(bg='#245160' if name == key else ui.NAV,
-                             fg='white' if name == key else ui.NAV_MUTED,
-                             font=('Segoe UI', 11, 'bold' if name == key else 'normal'))
-        self.downloads_nav.configure(fg='#65E4C0' if key=='downloads' else 'white')
-        self.settings_nav.configure(fg='#65E4C0' if key == 'settings' else 'white')
+            button.configure(style='ActiveNav.TButton' if name==key else 'Nav.TButton')
+        self.downloads_nav.configure(fg=ui.TEAL if key=='downloads' else 'white')
+        self.settings_nav.configure(fg=ui.TEAL if key == 'settings' else 'white')
+        self.gradient_shell.schedule()
         self.update_summary()
 
     def selected_indices(self):
@@ -570,6 +575,8 @@ class App(EpisodeMixin,MatchMixin):
     def refresh(self):
         self.refreshing = True
         p = self.project
+        self.sport_badge.set(p.profile)
+        self.format_badge.configure(text='9:16' if p.profile.endswith('_shorts') else '16:9')
         from .profiles import PROFILES
         language='uz' if p.profile.startswith('uz_') else 'ru'
         from .profiles import SPEAKER_GROUPS,group_for,group_profiles

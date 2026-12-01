@@ -23,6 +23,16 @@ def check():
     errors = []
     root.report_callback_exception = lambda *exc: errors.append(str(exc[1]))
     app = App(root)
+    assert len(root._app_icons)==4
+    from hockey_editor import ui
+    assert app.ui_style.lookup('Primary.TButton','foreground')=='#352733'
+    for profile,sport in [('uz_football','football'),('uz_combat','combat'),('uz_hockey','hockey'),('ru_cs','cs')]:
+        app.project.profile=profile;app.refresh();root.update()
+        assert app.sport_badge.key==sport
+    app.project=Project();app.refresh();root.update()
+    root.geometry('1100x760');root.update();time.sleep(.15);root.update()
+    root.geometry('1220x860');root.update();time.sleep(.15);root.update()
+    assert not errors,errors
     from check_keyboard import check as check_keyboard
     check_keyboard(root)
 

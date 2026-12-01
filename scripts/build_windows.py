@@ -4,8 +4,11 @@ root=Path(__file__).resolve().parents[1]
 os.chdir(root)
 sys.path.insert(0,str(root))
 from hockey_editor import __version__
+from hockey_editor.desktop_art import logo
+icon=root/'build'/'AutoEditor.ico';icon.parent.mkdir(exist_ok=True)
+logo(256).save(icon,format='ICO',sizes=[(n,n) for n in (16,24,32,48,64,128,256)])
 from hockey_editor.mobile_downloads import deno_path
-cmd=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--windowed','--onedir','--name','AutoEditor',
+cmd=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--windowed','--onedir','--name','AutoEditor','--icon',str(icon),
      '--collect-all','yt_dlp','--collect-all','yt_dlp_ejs','--collect-all','deno',
      '--collect-all','espeakng_loader','--collect-all','imageio_ffmpeg','--collect-all','num2words',
      '--collect-all','rapidocr_onnxruntime','--collect-all','onnxruntime','--collect-data','cv2',

@@ -2,15 +2,15 @@
 import tkinter as tk
 from tkinter import ttk
 
-BG = '#F2F5F8'
-WHITE = '#FFFFFF'
-INK = '#182C3A'
-MUTED = '#596D7C'
-LINE = '#DCE4EA'
-TEAL = '#087F83'
-PALE = '#E7F5F2'
-NAV = '#122733'
-NAV_MUTED = '#A8BDC8'
+BG = '#483644'
+WHITE = '#57434F'
+INK = '#FFF2E5'
+MUTED = '#D9BFC0'
+LINE = '#886773'
+TEAL = '#E3A56F'
+PALE = '#71515C'
+NAV = '#3F303E'
+NAV_MUTED = '#D9BFC0'
 
 
 def theme(root):
@@ -19,7 +19,7 @@ def theme(root):
     style.configure('.', font=('Segoe UI', 10), background=BG, foreground=INK)
     style.configure('TFrame', background=BG)
     style.configure('Card.TFrame', background=WHITE)
-    style.configure('TLabel', background=BG, foreground=INK)
+    style.configure('TLabel', background=BG, foreground=INK, font=('Segoe UI',10,'bold'))
     style.configure('Muted.TLabel', foreground=MUTED)
     style.configure('Heading.TLabel', font=('Segoe UI', 23, 'bold'))
     style.configure('Card.TLabel', background=WHITE)
@@ -27,11 +27,11 @@ def theme(root):
     style.configure('CardMuted.TLabel', background=WHITE, foreground=MUTED, font=('Segoe UI', 9))
     style.configure('TButton', padding=(12, 8), background=WHITE, bordercolor=LINE,
                     lightcolor=WHITE, darkcolor=WHITE, focuscolor=TEAL)
-    style.map('TButton', background=[('active', PALE)], foreground=[('disabled', '#9AA8B2')])
+    style.map('TButton', background=[('active', PALE)], foreground=[('disabled', '#B19DAB')])
     style.configure('Primary.TButton', background=TEAL, foreground=WHITE,
                     bordercolor=TEAL, lightcolor=TEAL, darkcolor=TEAL, font=('Segoe UI', 10, 'bold'))
-    style.map('Primary.TButton', background=[('disabled', '#C8D7DA'), ('active', '#09686D')],
-              foreground=[('disabled', '#526973'), ('!disabled', WHITE)])
+    style.map('Primary.TButton', background=[('disabled', '#5C4A56'), ('active', '#EAB57F')],
+              foreground=[('disabled', '#B19DAB'), ('!disabled', WHITE)])
     style.configure('TEntry', padding=8, fieldbackground=WHITE, bordercolor=LINE,
                     lightcolor=LINE, darkcolor=LINE, insertcolor=INK)
     style.configure('TCombobox', padding=7, fieldbackground=WHITE, background=WHITE,
@@ -43,14 +43,30 @@ def theme(root):
               indicatorcolor=[('selected', TEAL), ('disabled', LINE)])
     style.configure('Treeview', background=WHITE, fieldbackground=WHITE, foreground=INK,
                     borderwidth=0, rowheight=36, font=('Segoe UI', 10))
-    style.map('Treeview', background=[('selected', '#D7EEEA')], foreground=[('selected', INK)])
+    style.map('Treeview', background=[('selected', '#875F6C')], foreground=[('selected', INK)])
     style.configure('Treeview.Heading', background=BG, foreground=MUTED,
                     font=('Segoe UI', 9, 'bold'), padding=(10, 10), relief='flat')
-    style.map('Treeview.Heading', background=[('active', '#E6EDF2')])
+    style.map('Treeview.Heading', background=[('active', '#71515C')])
     style.configure('Horizontal.TProgressbar', background=TEAL, troughcolor=LINE,
                     borderwidth=0, lightcolor=TEAL, darkcolor=TEAL)
-    style.configure('TScrollbar', background='#D0DBE3', troughcolor=BG,
+    style.configure('TScrollbar', background='#9A7885', troughcolor=BG,
                     borderwidth=0, arrowcolor=MUTED, arrowsize=12)
+    style.configure('TNotebook',background=BG,borderwidth=0)
+    style.configure('TNotebook.Tab',background=WHITE,foreground=INK,padding=(10,6),font=('Segoe UI',10,'bold'))
+    style.map('TNotebook.Tab',background=[('selected',PALE),('active',PALE)],foreground=[('selected',INK)])
+    style.configure('TLabelframe',background=BG,bordercolor=LINE)
+    style.configure('TLabelframe.Label',background=BG,foreground=INK,font=('Segoe UI',10,'bold'))
+    style.configure('TSpinbox',fieldbackground=WHITE,foreground=INK,arrowcolor=INK)
+    root.option_add('*TCombobox*Listbox.background',WHITE)
+    root.option_add('*TCombobox*Listbox.foreground',INK)
+    root.option_add('*TCombobox*Listbox.selectBackground',PALE)
+    root.option_add('*TCombobox*Listbox.selectForeground',INK)
+    for kind in ('Text','Listbox','Entry'):
+        root.option_add('*'+kind+'.background',WHITE);root.option_add('*'+kind+'.foreground',INK)
+        root.option_add('*'+kind+'.insertBackground',INK)
+        root.option_add('*'+kind+'.selectBackground',PALE);root.option_add('*'+kind+'.selectForeground',INK)
+    from .desktop_art import rounded_styles
+    rounded_styles(style,root)
     return style
 
 
@@ -112,8 +128,8 @@ def table(parent, columns, height=5):
     hbar.grid(row=1, column=0, sticky='ew')
     frame.rowconfigure(0, weight=1)
     frame.columnconfigure(0, weight=1)
-    view.tag_configure('stripe', background='#F7F9FB')
-    view.tag_configure('check', foreground='#965B0B', background='#FFF5E4')
+    view.tag_configure('stripe', background='#604955')
+    view.tag_configure('check', foreground='#FFE0A6', background='#705442')
     return view
 
 
@@ -138,7 +154,7 @@ class Tooltip:
         self.pending=None
         if not self.widget.winfo_exists(): return
         self.popup=tk.Toplevel(self.widget);self.popup.overrideredirect(True)
-        label=tk.Label(self.popup,text=self.text,bg='#173345',fg='white',font=('Segoe UI',10),
+        label=tk.Label(self.popup,text=self.text,bg='#483644',fg='white',font=('Segoe UI',10),
                        wraplength=340,justify='left',padx=12,pady=9)
         label.pack();self.popup.update_idletasks()
         x=min(self.widget.winfo_rootx(),self.widget.winfo_screenwidth()-self.popup.winfo_width()-12)
