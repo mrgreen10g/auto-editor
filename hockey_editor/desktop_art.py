@@ -124,4 +124,6 @@ class GradientShell:
             self.photos[key]=photo
             base=w.cget('style') or ('TLabel' if isinstance(w,ttk.Label) else 'TFrame');name=key+'.'+base
             children=[('Label.padding',{'sticky':'nsew','children':[('Label.label',{'sticky':'nsew'})]})] if isinstance(w,ttk.Label) else []
-            style.layout(name,[(element,{'sticky':'nsew','children':children})]);w.configure(style=name)
+            options={'sticky':'nsew'}
+            if children:options['children']=children
+            style.layout(name,[(element,options)]);w.configure(style=name)
