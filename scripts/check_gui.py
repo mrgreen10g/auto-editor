@@ -33,6 +33,12 @@ def check():
     root.geometry('1100x760');root.update();time.sleep(.15);root.update()
     root.geometry('1220x860');root.update();time.sleep(.15);root.update()
     assert not errors,errors
+    from PIL import ImageGrab
+    root.update()
+    snap=ImageGrab.grab(bbox=(root.winfo_rootx(),root.winfo_rooty(),root.winfo_rootx()+root.winfo_width(),root.winfo_rooty()+root.winfo_height()))
+    import io
+    data=io.BytesIO();snap.convert('RGB').save(data,format='JPEG',quality=85)
+    print('SKIN_PREVIEW_START');print(base64.b64encode(data.getvalue()).decode());print('SKIN_PREVIEW_END')
     from check_keyboard import check as check_keyboard
     check_keyboard(root)
 
@@ -268,6 +274,7 @@ def check():
         editor.seek(7);editor.toggle_preview();root.update()
         assert editor.player.playing and editor.player.path==before
         editor.player.stop()
+        paused_position=editor.player.position
         scale=editor.scale;editor.zoom(2);assert editor.scale>scale
         editor.fit_timeline();assert editor.offset+editor.plan.duration*editor.scale+25<=editor.canvas.winfo_width()+1
         snapshot=copy.deepcopy(editor.plan);depth=len(editor.history.undo_stack)
@@ -279,7 +286,7 @@ def check():
             editor.build_preview()
             deadline=time.monotonic()+120
             while editor.busy and time.monotonic()<deadline:root.update();time.sleep(.03)
-        assert editor.preview_current and abs(editor.player.position-7)<.04,editor.status.get()
+        assert editor.preview_current and abs(editor.player.position-paused_position)<.04,(editor.status.get(),paused_position,editor.player.position)
         editor.apply();editor.scrub_start();editor.seekvar.set(3.25);editor.scrub_end();editor.toggle_preview()
         deadline=time.monotonic()+8
         while editor.player.position<3.5 and time.monotonic()<deadline:root.update();time.sleep(.03)
