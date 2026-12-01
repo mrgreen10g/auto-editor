@@ -28,7 +28,8 @@ class CombatInformationTests(unittest.TestCase):
   found=[]
   for group,_ in SPEAKER_GROUPS:
    for key,_ in group_profiles(group):
-    self.assertEqual(group_for(key),group);found.append(key)
+    self.assertEqual(group_for(key,'said' if group.startswith('said_') else ''),group)
+    if not group.startswith('said_'):found.append(key)
   self.assertEqual(len(found),len(set(found)))
   self.assertEqual(set(found),{k for rows in PROFILES.values() for k,_ in rows})
  def test_render_both_formats(self):

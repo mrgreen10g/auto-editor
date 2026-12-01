@@ -14,6 +14,17 @@ def name(value):
         raise RemoteError('Введите название без символов <>:"/\\|?* и без точки в конце.')
     return value
 
+def selected_presenter(data):
+    from .profiles import presenter_for
+    profile=data.get('profile','');value=data.get('presenter','')
+    allowed=('sardor','said') if profile.startswith('uz_') else ('egor',)
+    if value and value not in allowed:raise RemoteError('Ведущий не соответствует языку шаблона.')
+    return presenter_for(profile,value)
+
+def same_presenter(draft,data):
+    if 'presenter' in data and selected_presenter(draft)!=selected_presenter(data):
+        raise RemoteError('В этой папке выпуск другого ведущего. Откройте его из списка или выберите другую папку.')
+
 class Inputs:
     def __init__(self,bridge,index=None):
         from .preferences import location
@@ -115,10 +126,11 @@ class Inputs:
                 old=self.load(data['id'])
                 if old['profile']!=data['profile']:raise RemoteError('Шаблон папки должен совпадать с текущим черновиком.')
                 previous=next(r for r in self.catalog() if r['id']==old['id'])
+            if old:same_presenter(old,data)
             if old and not data.get('refresh'):return dict(id=old['id'],count=len(old['blocks']),updated=old.get('script_updated',0),refreshed=False)
             if old and self.active and self.active[0]==old['id']:raise RemoteError('Дождитесь загрузки материалов.',409)
             if not old and (target/'mobile-draft.json').exists():raise RemoteError('В папке уже есть черновик другого выпуска.')
-            d=copy.deepcopy(old) if old else dict(id=secrets.token_hex(16),name=target.name,folder=str(target),profile=data['profile'],preset=str(data.get('preset','')),asset_folder='',script='',blocks=[],files=[],created=time.time(),project='',import_notes=[])
+            d=copy.deepcopy(old) if old else dict(id=secrets.token_hex(16),name=target.name,folder=str(target),profile=data['profile'],presenter=selected_presenter(data),preset=str(data.get('preset','')),asset_folder='',script='',blocks=[],files=[],created=time.time(),project='',import_notes=[])
             from .mobile_sources import roots
             d['server_roots']=[str(p) for p in roots(d)]+[str(root)]
             update_hints(d);reopen(d)
@@ -163,11 +175,12 @@ class Inputs:
                 from .draft_store import existing as recover_existing
                 existing=recover_existing(self,target,profile)
                 if existing:
+                    same_presenter(existing,data)
                     if existing['profile']!=profile:raise RemoteError('В этой папке уже есть выпуск с другим шаблоном. Выберите другую папку.')
                     return dict(id=existing['id'])
                 if (target/'mobile-draft.json').exists() or (target/'Выпуск.hockeyproj').exists():raise RemoteError('В папке уже есть проект. Откройте его из истории выпусков.')
             else:target=Path(self.mkdir(data)['path'])
-            draft=dict(id=secrets.token_hex(16),name=target.name,folder=str(target),profile=profile,preset=str(data.get('preset','')),asset_folder='',script='',blocks=[],files=[],created=time.time(),project='')
+            draft=dict(id=secrets.token_hex(16),name=target.name,folder=str(target),profile=profile,presenter=selected_presenter(data),preset=str(data.get('preset','')),asset_folder='',script='',blocks=[],files=[],created=time.time(),project='')
             for p in ('Ведущий','Матчи','Сценарий','Результат'): (target/p).mkdir(exist_ok=True)
             self.save(draft);rows=self.catalog();rows.append({k:draft[k] for k in ('id','name','folder','profile','created')}|{'request':request});storage.write(self.index,rows)
             return dict(id=draft['id'])
@@ -416,7 +429,7 @@ class Inputs:
             else:
                 summary=self.summary(d)
                 if summary['problems']:raise RemoteError('\n'.join(summary['problems']))
-                project=Project();apply_profile(project,d['profile']);project.asset_folder,project.assets=load_kit(kit_path(d['profile']));restore_folder(project)
+                project=Project(presenter=selected_presenter(d));apply_profile(project,d['profile']);project.asset_folder,project.assets=load_kit(kit_path(d['profile']));restore_folder(project)
                 if d['preset']:apply_preset(project,d['preset'])
                 if d['asset_folder']:
                     choices=candidates(d['asset_folder'])

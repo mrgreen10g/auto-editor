@@ -130,7 +130,11 @@ def check():
                 app.restore_plan=lambda:None;app.status.set=lambda value:None
                 original_host=app.project.host
                 click('#inputTab')
-                expect(page.locator('#inputSpeaker option')).to_have_text(['Сардор лонг','Сардор шортс','Егор лонг','Егор шортс'])
+                expect(page.locator('#inputSpeaker option')).to_have_text(['Сардор лонг','Сардор шортс','Саид лонг','Саид шортс','Егор лонг','Егор шортс'])
+                page.locator('#inputSpeaker').select_option('said_long')
+                assert page.locator('#inputProfile option').evaluate_all('(xs)=>xs.map(x=>x.value)')==['uz_football','uz_combat','uz_hockey']
+                page.locator('#inputSpeaker').select_option('said_shorts')
+                assert page.locator('#inputProfile option').evaluate_all('(xs)=>xs.map(x=>x.value)')==['uz_football_shorts','uz_combat_shorts','uz_hockey_shorts']
                 page.locator('#inputSpeaker').select_option('ru_long')
                 expect(page.locator('#inputProfile option').first).to_have_attribute('value','ru_football')
                 page.locator('#inputProfile').select_option('ru_hockey')
@@ -306,6 +310,15 @@ def check():
                 assert app.project.host_framing[app.project.host]['approved']
                 assert app.project.host_framing[app.project.host]['x']==.65
                 assert app.project.host_framing[app.project.host]['zoom']==1.2
+                click('#inputTab');page.locator('#draftChoice').select_option('');click('#inputSteps [data-step="setup"]')
+                page.locator('#inputSpeaker').select_option('said_long')
+                said_folder=root/'Саид';said_folder.mkdir()
+                page.locator('#inputParent').evaluate('(e,p)=>{e.value=p}',str(said_folder))
+                click('#createDraft')
+                said_id=page.evaluate('draftId');assert bridge.inputs.load(said_id)['presenter']=='said'
+                page.evaluate("draftLoaded='';refreshInputs()")
+                expect(page.locator('#inputSpeaker')).to_have_value('said_long')
+                expect(page.locator('#inputProfile')).to_have_value('uz_football')
                 assert not errors,errors
                 browser.close()
         finally:stop.set();gateway.close()

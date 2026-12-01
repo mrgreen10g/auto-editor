@@ -9,8 +9,9 @@ function inputStepTo(step){
  $('presenterControls')&&$(step==='setup'?'serverMediaSlot':'hostMediaSlot').append($('presenterControls'));
  for(const b of $('inputSteps').querySelectorAll('button'))b.classList.toggle('active',b.dataset.step===step);
 }
+function inputPresenter(){return $('inputSpeaker').value.startsWith('said_')?'said':$('inputSpeaker').value.startsWith('uz_')?'sardor':'egor'}
 function inputProfiles(){
- $('inputProfile').replaceChildren();for(const [id,label] of inputState.profiles[$('inputSpeaker').value.split('_')[0]])if(id.endsWith('_shorts')===$('inputSpeaker').value.endsWith('_shorts'))$('inputProfile').add(new Option(label,id));
+ $('inputProfile').replaceChildren();for(const [id,label] of inputState.profiles[$('inputSpeaker').value.startsWith('said_')?'uz':$('inputSpeaker').value.split('_')[0]])if(id.endsWith('_shorts')===$('inputSpeaker').value.endsWith('_shorts'))$('inputProfile').add(new Option(label,id));
 }
 function line(parent,text,tag='p'){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
 function fileAction(parent,label,action){const b=document.createElement('button');b.textContent=label;b.onclick=()=>guard(action);parent.append(b);return b}
@@ -24,7 +25,7 @@ async function refreshInputs(){
  $('draftFolder').textContent=d.folder;$('scriptSourceHint').textContent=d.script_source?'Файл для повторного чтения: '+d.script_source:'Сценарий ещё не сохранён.';
  const reuse=$('reuseChoice').value;$('reuseChoice').replaceChildren();for(const r of inputState.reusable)$('reuseChoice').add(new Option(r.label,r.draft+':'+r.file));if([...$('reuseChoice').options].some(x=>x.value===reuse))$('reuseChoice').value=reuse;
  if(draftLoaded!==d.id){
-  draftLoaded=d.id;$('inputSpeaker').value=(d.profile.startsWith('uz_')?'uz':'ru')+(d.profile.endsWith('_shorts')?'_shorts':'_long');inputProfiles();$('inputProfile').value=d.profile;$('inputScript').value=d.script;$('inputAssets').value=d.asset_folder||inputState.kits[d.profile]||'';
+  draftLoaded=d.id;$('inputSpeaker').value=(d.profile.startsWith('uz_')?(d.presenter==='said'?'said':'uz'):'ru')+(d.profile.endsWith('_shorts')?'_shorts':'_long');inputProfiles();$('inputProfile').value=d.profile;$('inputScript').value=d.script;$('inputAssets').value=d.asset_folder||inputState.kits[d.profile]||'';
   for(const id of ['inputPreset','draftPreset']){$(id).replaceChildren(new Option('Стандартные',''));for(const p of inputState.presets)$(id).add(new Option(p,p));} $('draftPreset').value=d.preset;
   renderDraftSettings(d);renderInputBlocks(d);inputStepTo(d.project?'summary':d.blocks.length?'files':'script');
  }
@@ -79,7 +80,7 @@ async function inputBrowse(path='',offset=0){
  $('inputBrowser').scrollIntoView({block:'nearest'});
 }
 $('inputTab').onclick=()=>guard(()=>switchPage('input'));
-function serverPayload(){return {folder:$('serverFolder').value,profile:$('inputProfile').value,preset:$('inputPreset').value}}
+function serverPayload(){return {folder:$('serverFolder').value,profile:$('inputProfile').value,presenter:inputPresenter(),preset:$('inputPreset').value}}
 $('chooseServerFolder').onclick=()=>guard(async()=>{inputFolderTarget='serverFolder';await inputBrowse($('serverFolder').value)});
 let serverMicFiles=[];
 $('scanServerFolder').onclick=()=>guard(scanPresenterFolder);
@@ -101,7 +102,7 @@ $('chooseInputAssets').onclick=()=>guard(async()=>{inputFolderTarget='inputAsset
 $('inputRoots').onclick=()=>guard(()=>inputBrowse());$('inputUp').onclick=()=>guard(()=>inputBrowse(inputBrowser.parent));$('inputMore').onclick=()=>guard(()=>inputBrowse(inputBrowser.path,inputBrowser.next));
 $('inputUseFolder').onclick=()=>guard(async()=>{$(inputFolderTarget).value=inputBrowser.path;$('inputBrowser').hidden=true;if(inputFolderTarget==='serverFolder')await scanPresenterFolder()});$('inputCloseBrowser').onclick=()=>{$('inputBrowser').hidden=true};
 $('inputMkdir').onclick=()=>guard(async()=>{const r=await api('input-mkdir',{parent:inputBrowser.path,name:$('inputNewFolder').value});$('inputNewFolder').value='';await inputBrowse(r.path)});
-$('createDraft').onclick=()=>guard(async()=>{const r=await api('input-create',{request:createRequest,folder:$('inputParent').value,profile:$('inputProfile').value,preset:$('inputPreset').value});createRequest=crypto.randomUUID();draftId=r.id;draftLoaded='';await refreshInputs()});
+$('createDraft').onclick=()=>guard(async()=>{const r=await api('input-create',{request:createRequest,folder:$('inputParent').value,profile:$('inputProfile').value,presenter:inputPresenter(),preset:$('inputPreset').value});createRequest=crypto.randomUUID();draftId=r.id;draftLoaded='';await refreshInputs()});
 async function reparseScript(fromFile=false){
  $('scriptRefreshStatus').textContent=fromFile?'Перечитываю файл с сервера…':'Заново определяю разборы по тексту ниже…';
  try{const r=await api(fromFile?'input-script-reload':'input-script',{id:draftId,text:$('inputScript').value,reparse:true});
@@ -247,7 +248,7 @@ async function ensurePresenterDraft(){
  if(draftId&&(!desired||inputState?.draft?.folder===desired))return;
  if(!desired)throw Error('Сначала выберите папку выпуска.');
  const hosts=[...presenterHosts],mic=presenterMic,step=inputStep;
- const r=await api('input-create',{request:crypto.randomUUID(),folder:desired,profile:$('inputProfile').value,preset:$('inputPreset').value});
+ const r=await api('input-create',{request:crypto.randomUUID(),folder:desired,profile:$('inputProfile').value,presenter:inputPresenter(),preset:$('inputPreset').value});
  draftId=r.id;draftLoaded='';await refreshInputs();presenterHosts=hosts;presenterMic=mic;inputStepTo(step);drawPresenter();
 }
 async function presenterChoose(role,index,value,row){

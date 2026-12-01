@@ -128,6 +128,7 @@ class Project:
     outro: Block = field(default_factory=lambda: Block(title='Итоги', uid='outro', kind='outro'))
     assets: dict[str, str] = field(default_factory=dict)
     profile: str = 'ru_hockey'
+    presenter: str = ''
     recording_times: str = ''
     logo_folder: str = ''
     asset_folder: str = ''
@@ -290,7 +291,7 @@ class Project:
         if data.get('version', 1) < 3:
             settings.setdefault('auto_rotate', settings.get('rotate', 0) == 0)
             settings.setdefault('use_manual_clips', any(b.clips for b in blocks))
-        project=cls(asset_folder=resolve(data.get('asset_folder','')),logo_folder=resolve(data.get('logo_folder','')),host=resolve(data['host']),music=resolve(data.get('music','')),profile=data.get('profile','ru_hockey'),recording_times=data.get('recording_times',''),
+        project=cls(asset_folder=resolve(data.get('asset_folder','')),logo_folder=resolve(data.get('logo_folder','')),host=resolve(data['host']),music=resolve(data.get('music','')),profile=data.get('profile','ru_hockey'),presenter=data.get('presenter',''),recording_times=data.get('recording_times',''),
                    microphones={resolve(k):resolve(v) for k,v in data.get('microphones',{}).items()},
                    host_framing={resolve(k):v for k,v in data.get('host_framing',{}).items()},
                    hosts=[resolve(v) for v in data.get('hosts',[])],full_video=data.get('full_video',False),

@@ -72,7 +72,7 @@ class UzbekCombatInformationTests(unittest.TestCase):
   self.assertTrue(confidence(c,l,b,p));l.words[0]['probability']=.98;self.assertEqual(confidence(c,l,b,p),'')
  def test_presenter_order_and_formats(self):
   from hockey_editor.profiles import SPEAKER_GROUPS,group_profiles
-  self.assertEqual([label for _,label in SPEAKER_GROUPS],['Сардор лонг','Сардор шортс','Егор лонг','Егор шортс'])
+  self.assertEqual([label for _,label in SPEAKER_GROUPS],['Сардор лонг','Сардор шортс','Саид лонг','Саид шортс','Егор лонг','Егор шортс'])
   for key,_ in SPEAKER_GROUPS:self.assertIn('football',group_profiles(key)[0][0]);self.assertIn('combat',group_profiles(key)[1][0])
 
  def test_noisy_audio_closing_requires_script_and_heard_analysis(self):

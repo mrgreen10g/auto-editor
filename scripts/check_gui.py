@@ -39,6 +39,14 @@ def check():
         app.profile_choices=group_profiles(group)
         app.profilebox['values']=[label for _,label in app.profile_choices]
         app.profilebox.current([key for key,_ in app.profile_choices].index(profile))
+    # Actor selection survives refresh even when the underlying UZ format is unchanged.
+    from hockey_editor.profiles import SPEAKER_GROUPS
+    for group in ('said_long','said_shorts','uz_long'):
+        app.speakerbox.current([key for key,_ in SPEAKER_GROUPS].index(group))
+        app.switch_speaker();root.update();app.refresh();root.update()
+        assert app.project.presenter==('said' if group.startswith('said_') else 'sardor')
+        assert app.speakerbox.get()==dict(SPEAKER_GROUPS)[group]
+    app.project=Project();app.refresh()
     out = ROOT / 'build'
     out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='hockey-ui-') as tmp:

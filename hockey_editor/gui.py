@@ -573,7 +573,7 @@ class App(EpisodeMixin,MatchMixin):
         from .profiles import PROFILES
         language='uz' if p.profile.startswith('uz_') else 'ru'
         from .profiles import SPEAKER_GROUPS,group_for,group_profiles
-        group=group_for(p.profile)
+        group=group_for(p.profile,p.presenter)
         self.speakerbox.current([key for key,_ in SPEAKER_GROUPS].index(group))
         self.profile_choices=group_profiles(group)
         self.profilebox['values']=[label for _,label in self.profile_choices]
@@ -923,7 +923,15 @@ class App(EpisodeMixin,MatchMixin):
     def switch_profile(self,event=None):
         if self.busy:return
         profile=self.profile_choices[self.profilebox.current()][0]
-        if profile==self.project.profile:return
+        from .profiles import SPEAKER_GROUPS,presenter_for
+        group=SPEAKER_GROUPS[self.speakerbox.current()][0]
+        presenter=presenter_for(profile,'said' if group.startswith('said_') else '')
+        if profile==self.project.profile:
+            self.collect()
+            self.project.presenter=presenter
+            self.refresh()
+            return
+        self.project.presenter=presenter
         self.collect()
         from .profiles import apply_profile
         apply_profile(self.project,profile)

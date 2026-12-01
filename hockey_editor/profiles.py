@@ -6,14 +6,17 @@ PROFILES={'ru':[('ru_hockey','Хоккей · лонг'),('ru_cs','Counter-Strik
           'uz':[('uz_football','Футбол · лонг'),('uz_hockey','Хоккей · лонг'),('uz_combat','Бои · лонг'),('uz_combat_shorts','Бои · Shorts'),('uz_football_shorts','Футбол · Shorts'),('uz_hockey_shorts','Хоккей · Shorts')]}
 
 
-SPEAKER_GROUPS=[('uz_long','Сардор лонг'),('uz_shorts','Сардор шортс'),('ru_long','Егор лонг'),('ru_shorts','Егор шортс')]
+SPEAKER_GROUPS=[('uz_long','Сардор лонг'),('uz_shorts','Сардор шортс'),('said_long','Саид лонг'),('said_shorts','Саид шортс'),('ru_long','Егор лонг'),('ru_shorts','Егор шортс')]
 # Internal profile IDs preserve compatibility with projects and asset kits.
 for _language,_formats in PROFILES.items():
     _formats.sort(key=lambda item: (0 if 'football' in item[0] and 'top5' not in item[0] else 1 if 'combat' in item[0] else 2))
-def group_for(profile):
-    return ('uz' if profile.startswith('uz_') else 'ru')+('_shorts' if profile.endswith('_shorts') else '_long')
+def presenter_for(profile,presenter=''):
+    return ('said' if presenter=='said' else 'sardor') if profile.startswith('uz_') else 'egor'
+
+def group_for(profile,presenter=''):
+    return ('said' if presenter_for(profile,presenter)=='said' else 'uz' if profile.startswith('uz_') else 'ru')+('_shorts' if profile.endswith('_shorts') else '_long')
 def group_profiles(group):
-    return [(key,label) for key,label in PROFILES[group.split('_')[0]] if key.endswith('_shorts')==group.endswith('_shorts')]
+    return [(key,label) for key,label in PROFILES['uz' if group.startswith('said_') else group.split('_')[0]] if key.endswith('_shorts')==group.endswith('_shorts')]
 
 def kit_path(profile='ru_hockey'):
     if profile in ('ru_hockey_top5_shorts','ru_football_top5_shorts'):profile='ru_hockey_shorts'
@@ -27,6 +30,7 @@ def kit_path(profile='ru_hockey'):
 
 def apply_profile(project,profile):
     if profile not in {p for values in PROFILES.values() for p,_ in values}:raise ValueError('Неизвестный шаблон.')
+    project.presenter=presenter_for(profile,project.presenter)
     if project.profile==profile:return
     previous_profile=project.profile
     was_short=project.profile.endswith('_shorts')
