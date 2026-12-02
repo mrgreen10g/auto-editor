@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 SCOPE='https://www.googleapis.com/auth/drive'
 API='https://www.googleapis.com/drive/v3'
 UPLOAD='https://www.googleapis.com/upload/drive/v3/files'
-DESTINATIONS={'ru_long':'РУ · лонг','ru_shorts':'РУ · Shorts','uz_long':'УЗ · лонг','uz_shorts':'УЗ · Shorts'}
+DESTINATIONS={'uz_long':'Сардор лонг','uz_shorts':'Сардор шортс','said_long':'Саид лонг','said_shorts':'Саид шортс','ru_long':'Егор лонг','ru_shorts':'Егор шортс'}
 LOCK=threading.RLock()
 
 def location():
@@ -31,8 +31,9 @@ def secret(value,decode=False):
 def config():
     with LOCK:return read(location())
 
-def destination(profile):
-    return ('uz' if profile.startswith('uz_') else 'ru')+('_shorts' if profile.endswith('_shorts') else '_long')
+def destination(profile,presenter=''):
+    from .profiles import group_for
+    return group_for(profile,presenter)
 
 def folder_id(value):
     value=str(value).strip()

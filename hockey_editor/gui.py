@@ -147,11 +147,13 @@ class App(EpisodeMixin,MatchMixin):
                  font=('Segoe UI', 8), wraplength=165, justify='left').pack(anchor='w', pady=(6, 0))
         from .desktop_art import SportBadge
         self.sport_badge=SportBadge(rail)
-        main = ttk.Frame(self.root, padding=(26, 20, 20, 14))
+        main = ttk.Frame(self.root, padding=(22, 12, 18, 10))
         main.pack(side='left', fill='both', expand=True)
         bar = ttk.Frame(main)
-        bar.pack(fill='x', pady=(0, 18))
+        bar.pack(fill='x', pady=(0, 10))
         ttk.Label(bar, text='РАБОЧАЯ ОБЛАСТЬ', style='Muted.TLabel', font=('Segoe UI', 9, 'bold')).pack(side='left')
+        from .theme_surfaces import theme_switch
+        self.theme_button=theme_switch(bar,self)
         for label, cmd in [('Сохранить проект', self.save), ('Открыть проект', self.load), ('Новый', self.new)]:
             self.button(bar, label, cmd).pack(side='right', padx=(8, 0))
         profilebar=ttk.Frame(main);profilebar.pack(fill='x',pady=(0,8))
@@ -179,7 +181,7 @@ class App(EpisodeMixin,MatchMixin):
         self.heading = ttk.Label(main, style='Heading.TLabel')
         self.heading.pack(anchor='w')
         self.subtitle = ttk.Label(main, style='Muted.TLabel', wraplength=800)
-        self.subtitle.pack(fill='x', pady=(6, 18))
+        self.subtitle.pack(fill='x', pady=(4, 10))
         self.subtitle.bind('<Configure>', lambda e: self.subtitle.configure(wraplength=max(200, e.width)))
         self.deck = ttk.Frame(main)
         self.deck.pack(fill='both', expand=True)
@@ -274,8 +276,9 @@ class App(EpisodeMixin,MatchMixin):
         self.button(row, 'Изменить плашку', self.edit_card).pack(side='left')
         self.button(row, 'Повторить анализ', lambda: self.start(False)).pack(side='left', padx=8)
         self.button(row, 'Подробности', self.details).pack(side='right')
-        self.button(summary, 'Проверить спорные плашки', self.open_speech_review, 'Primary.TButton').pack(anchor='w',pady=(10,0))
-        self.button(summary, 'Открыть монтажную дорожку', self.open_timeline, 'Primary.TButton').pack(anchor='w',pady=(10,0))
+        actions=ttk.Frame(summary,style='Card.TFrame');actions.pack(fill='x',pady=(8,0))
+        self.button(actions, 'Проверить спорные плашки', self.open_speech_review, 'Primary.TButton').pack(side='left')
+        self.button(actions, 'Открыть монтажную дорожку', self.open_timeline).pack(side='left',padx=(8,0))
         ttk.Label(page, text='Дважды нажмите на фразу, чтобы изменить плашку. Пустой текст отключает её.',
                   style='Muted.TLabel', wraplength=700).pack(anchor='w')
 

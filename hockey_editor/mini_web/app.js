@@ -4,8 +4,8 @@ let session='',state=null,current=null,detail=null,kind='card',waiting=false,blo
 let pageMode='review',exportState=null,folderState=null,exportRequest='';
 let processState=null,processRequest='',primaryRoute='';
 let resultsState=null,driveInitialized=false,resultSelected='',driveProfile='';
-const driveKeys=['ru_long','ru_shorts','uz_long','uz_shorts'];
-function driveDefault(profile){return (profile.startsWith('uz_')?'uz':'ru')+(profile.endsWith('_shorts')?'_shorts':'_long')}
+const driveKeys=['uz_long','uz_shorts','said_long','said_shorts','ru_long','ru_shorts'];
+function driveDefault(profile,presenter=''){return (profile.startsWith('uz_')?(presenter==='said'?'said':'uz'):'ru')+(profile.endsWith('_shorts')?'_shorts':'_long')}
 function driveFolder(){return $('driveChoice').value==='custom'?$('customDrive').value.trim():resultsState?.drive.folders[$('driveChoice').value]||''}
 function destinationLabel(){$('customDriveLabel').hidden=$('driveChoice').value!=='custom';$('driveDestination').textContent=driveFolder()?'Папка: '+driveFolder():'Укажите папку в настройках ниже.'}
 function selectedResult(){return resultsState?.results.find(x=>x.id===$('resultChoice').value)}
@@ -32,9 +32,9 @@ async function refreshResults(){
  $('driveAccount').textContent=resultsState.drive.connected?'Подключён: '+resultsState.drive.account:'Сначала подключите аккаунт в настройках Google Диска на сервере.';
  if(!driveInitialized){
   for(const key of driveKeys)$('folder_'+key).value=resultsState.drive.folders[key]||'';
-  $('driveChoice').value=driveDefault(exportState.profile);$('autoUpload').checked=resultsState.drive.auto;driveInitialized=true;
+  $('driveChoice').value=driveDefault(exportState.profile,exportState.presenter);$('autoUpload').checked=resultsState.drive.auto;driveInitialized=true;
  }
- if(driveProfile!==exportState.profile){driveProfile=exportState.profile;$('driveChoice').value=driveDefault(driveProfile)}
+ if(driveProfile!==exportState.profile+':'+exportState.presenter){driveProfile=exportState.profile+':'+exportState.presenter;$('driveChoice').value=driveDefault(exportState.profile,exportState.presenter)}
  destinationLabel();showResult();
 }
 function notice(text){$('notice').textContent=text}
@@ -192,7 +192,7 @@ $('startExport').onclick=()=>guard(async()=>{
 $('cancelExport').onclick=()=>guard(async()=>{if(!confirm('Остановить текущий рендер?'))return;await api('export-cancel',{job:exportState.job.id});await refreshExport()});
 $('driveChoice').onchange=()=>{destinationLabel();exportRequest=''};$('customDrive').oninput=destinationLabel;
 $('autoUpload').onchange=()=>{exportRequest=''};
-$('resultChoice').onchange=()=>{const row=selectedResult();if(row)$('driveChoice').value=driveDefault(row.profile);destinationLabel();showResult()};
+$('resultChoice').onchange=()=>{const row=selectedResult();if(row)$('driveChoice').value=driveDefault(row.profile,row.presenter);destinationLabel();showResult()};
 $('watchResult').onclick=()=>guard(async()=>{const row=selectedResult();if(!row)return;const result=await api('result-stream',{id:row.id});$('resultVideo').src=result.url;$('resultVideo').hidden=false;notice('Видео готово к просмотру. Нажмите воспроизведение.')});
 $('resultVideo').onerror=()=>notice('Не удалось воспроизвести видео. Нажмите «Посмотреть полное видео» для обновления ссылки; при истечении сессии откройте Mini App заново.');
 $('saveDriveFolders').onclick=()=>guard(async()=>{const folders={};for(const key of driveKeys)folders[key]=$('folder_'+key).value;await api('drive-config',{folders,auto:$('autoUpload').checked});await refreshResults();notice('Папки Google Диска сохранены.')});

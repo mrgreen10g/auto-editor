@@ -48,7 +48,7 @@ class Export:
         return dict(job=self.job,busy=app.busy,locked=self.bridge.locked(),stage=app.status.get(),folder=default,
                     cards=cards,clips=clips,has_plan=app.plan is not None,
                     scope='Весь выпуск' if app.project.whole_episode else app.project.blocks[app.index].title,
-                    profile=app.project.profile,revision=self.bridge.revision())
+                    profile=app.project.profile,presenter=app.project.presenter,revision=self.bridge.revision())
     def start(self,data):
         bridge=self.bridge;app=bridge.app
         # A repeated delivery must never start a second render.
@@ -74,7 +74,7 @@ class Export:
         destination=folder_id(data.get('drive_folder','')) if data.get('drive_upload') is True else ''
         if data.get('drive_upload') is True and (not destination or not public_config()['connected']):
             self.job=None;raise RemoteError('Подключите Google Диск и выберите папку результата.')
-        self.job.update(drive_folder=destination,profile=app.project.profile,result_journal=str(bridge.results.file()))
+        self.job.update(drive_folder=destination,profile=app.project.profile,presenter=app.project.presenter,result_journal=str(bridge.results.file()))
         self.last_folder=str(path)
         try:app.start(True,target=str(target),remote=True)
         except Exception as error:

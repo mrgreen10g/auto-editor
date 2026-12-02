@@ -21,7 +21,8 @@ def install_icon(root):
     root.iconphoto(True,*root._app_icons)
 
 def emblem(sport,size=(160,106)):
-    im=Image.new('RGBA',(320,212));d=ImageDraw.Draw(im);c='#BA948F';fill='#694F5D';w=4
+    from . import ui
+    im=Image.new('RGBA',(320,212));d=ImageDraw.Draw(im);c=ui.MUTED;fill=ui.PALE;w=4
     if sport=='football':
         d.ellipse((75,20,245,190),outline=c,width=w)
         center=(160,105);pts=[(160+33*math.sin(i*2*math.pi/5),105-33*math.cos(i*2*math.pi/5)) for i in range(5)]
@@ -36,7 +37,7 @@ def emblem(sport,size=(160,106)):
         d.ellipse((63,103,257,174),fill=fill,outline=c,width=w)
         d.rectangle((65,77,255,137),fill=fill)
         d.line((63,78,63,137),fill=c,width=w);d.line((257,78,257,137),fill=c,width=w)
-        d.ellipse((63,39,257,117),fill='#493A47',outline=c,width=w)
+        d.ellipse((63,39,257,117),fill=ui.NAV,outline=c,width=w)
         d.arc((78,54,242,104),0,180,fill=c,width=2)
     elif sport=='combat':
         for mirror in (False,True):
@@ -64,23 +65,20 @@ class SportBadge:
         self.key=None
     def set(self,profile):
         sport='football' if 'football' in profile else 'combat' if 'combat' in profile else 'cs' if '_cs' in profile else 'hockey'
-        if sport==self.key:return
-        self.key=sport;self.image=ImageTk.PhotoImage(emblem(sport),master=self.widget);self.widget.configure(image=self.image)
+        from . import ui
+        if sport==self.key and getattr(self,'theme',None)==ui.ACTIVE_THEME:return
+        self.key=sport;self.theme=ui.ACTIVE_THEME;self.widget.configure(bg=ui.NAV);self.image=ImageTk.PhotoImage(emblem(sport),master=self.widget);self.widget.configure(image=self.image)
 
 def rounded_styles(style,root):
     from . import ui
-    root._skin_images=[]
-    for name,color,hover,fg in [('TButton',ui.WHITE,'#735762',ui.INK),('Primary.TButton','#D99B66','#E8AC79','#352733'),('Nav.TButton',ui.NAV,'#674D5C',ui.INK),('ActiveNav.TButton','#A9675F','#B97A6A',ui.INK)]:
-        images=[]
-        for col in (color,hover,'#50434D'):
-            im=Image.new('RGBA',(64,40));d=ImageDraw.Draw(im);d.rounded_rectangle((1,1,62,38),radius=10,fill=col,outline='#947078')
-            photo=ImageTk.PhotoImage(im,master=root);images.append(photo);root._skin_images.append(photo)
-        element='Warm'+name.replace('.','')
-        style.element_create(element,'image',images[0],('disabled',images[2]),('pressed',images[1]),('active',images[1]),border=12,sticky='nsew')
-        style.layout(name,[(element,{'sticky':'nsew','children':[('Button.focus',{'sticky':'nsew','children':[('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})]})])
-        style.configure(name,foreground=fg,font=('Segoe UI',10,'bold'),padding=(12,8),anchor='center')
-        style.map(name,foreground=[('disabled','#B19DAB'),('!disabled',fg)])
-    for name in ('Nav.TButton','ActiveNav.TButton'):style.configure(name,padding=(16,13),anchor='w',font=('Segoe UI',11,'bold'))
+    # The per-widget renderer paints opaque corners using the actual parent
+    # surface. Transparent nine-slice corners expose ttk's unrelated base colour.
+    for name in ('TButton','Primary.TButton','Nav.TButton','ActiveNav.TButton'):
+        style.configure(name, font=('Segoe UI',10,'bold'), padding=(12,5),
+                        foreground=ui.INK, background=ui.BG, anchor='center')
+    style.configure('Primary.TButton',foreground='#352733')
+    for name in ('Nav.TButton','ActiveNav.TButton'):
+        style.configure(name,padding=(14,9),anchor='w',font=('Segoe UI',11,'bold'))
 
 class GradientShell:
     """One cached background, cropped behind header/footer widgets on resize."""
@@ -97,12 +95,13 @@ class GradientShell:
         width,height=self.main.winfo_width(),self.main.winfo_height()
         if width<2 or height<2:return
         # Low-resolution smooth gradient scaled once, no animation/render load.
+        from . import ui
         im=Image.new('RGB',(100,80));pix=im.load()
         for y in range(80):
             for x in range(100):
                 glow=math.exp(-((x-42)/38)**2-((y-3)/29)**2);rose=math.exp(-((x-90)/40)**2-((y-65)/40)**2)
-                pix[x,y]=(int(72+58*glow+10*rose),int(54+31*glow),int(68+12*glow+5*rose))
-        im=im.resize((width,height),Image.Resampling.BILINEAR);style=ttk.Style(self.root)
+                pix[x,y]=((int(243+7*glow),int(229-14*glow-5*rose),int(221-22*glow+2*rose)) if ui.ACTIVE_THEME=='peach' else (int(72+38*glow+10*rose),int(54+21*glow),int(68+8*glow+5*rose)))
+        im=im.resize((width,height),Image.Resampling.BILINEAR);self.background=im;self.root._gradient_shell=self;style=ttk.Style(self.root)
         widgets=[]
         def visit(w):
             if isinstance(w,(ttk.Frame,ttk.Label)):
@@ -122,8 +121,11 @@ class GradientShell:
                 self.root.tk.call(str(self.photos[key]),'copy',str(photo))
                 continue
             self.photos[key]=photo
+            w._gradient_surface=True
             base=w.cget('style') or ('TLabel' if isinstance(w,ttk.Label) else 'TFrame');name=key+'.'+base
             children=[('Label.padding',{'sticky':'nsew','children':[('Label.label',{'sticky':'nsew'})]})] if isinstance(w,ttk.Label) else []
             options={'sticky':'nsew'}
             if children:options['children']=children
             style.layout(name,[(element,options)]);w.configure(style=name)
+
+        if hasattr(self.root,'_surfaces'):self.root._surfaces.refresh()

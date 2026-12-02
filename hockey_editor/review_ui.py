@@ -82,7 +82,19 @@ class ReviewDialog:
                 for i,button in enumerate(self.action_buttons):button.grid(row=i//columns,column=i%columns,sticky='ew',padx=3,pady=3)
         w.bind('<Configure>',layout,add='+')
         # A balanced initial sash keeps the form reachable on small desktops.
-        w.after_idle(lambda:body.sashpos(0,max(180,int(body.winfo_width()*.36))) if w.winfo_exists() else None)
+        self.panes=body
+        self._sash_ready=False
+        def position_list(event=None):
+            width=body.winfo_width()
+            if width<400:return
+            if not self._sash_ready:
+                body.sashpos(0,max(240,min(440,int(width*.40))))
+                self._sash_ready=True
+            else:
+                current=body.sashpos(0)
+                body.sashpos(0,max(180,min(current,width-240)))
+        body.bind('<Configure>',position_list,add='+')
+        w.after_idle(position_list)
         def wheel(event):
             widget=event.widget
             while widget is not None:

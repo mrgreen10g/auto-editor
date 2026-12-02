@@ -74,13 +74,13 @@
 <button id="copyDriveLink" hidden>Скопировать ссылку на Диск</button><label id="copyDriveFallback" hidden>Ссылка для копирования<input id="copyDriveValue" readonly></label>
 <p id="uploadMessage"></p><progress id="uploadProgress" max="100" hidden></progress><button id="pauseUpload" hidden>Приостановить отправку</button><a id="driveLink" target="_blank" rel="noopener noreferrer" hidden>Открыть видео на Google Диске ↗</a></div>
 <div class="surface"><h3>Google Диск</h3><p id="driveAccount" class="hint"></p>
-<label>Папка назначения<select id="driveChoice"><option value="ru_long">РУ · лонг</option><option value="ru_shorts">РУ · Shorts</option><option value="uz_long">УЗ · лонг</option><option value="uz_shorts">УЗ · Shorts</option><option value="custom">Другая папка</option></select></label>
+<label>Папка назначения<select id="driveChoice"><option value="ru_long">Егор лонг</option><option value="ru_shorts">Егор шортс</option><option value="uz_long">Сардор лонг</option><option value="uz_shorts">Сардор шортс</option><option value="said_long">Саид лонг</option><option value="said_shorts">Саид шортс</option><option value="custom">Другая папка</option></select></label>
 <label id="customDriveLabel" hidden>Ссылка на другую папку<input id="customDrive" placeholder="https://drive.google.com/drive/folders/…"></label><p id="driveDestination" class="hint"></p>
 <label class="check"><input id="autoUpload" type="checkbox"> Отправить на Диск после следующего рендера</label>
 <button id="sendDrive" class="wide" hidden>Отправить готовое видео на Диск</button>
 <details id="driveSettings"><summary>Настроить четыре папки</summary>
 <p class="hint">Вставьте ссылки на папки, в которые подключённый аккаунт может загружать файлы. Аккаунт подключается на сервере: «Оформление и звук → Google Диск».</p>
-<label>РУ · лонг<input id="folder_ru_long"></label><label>РУ · Shorts<input id="folder_ru_shorts"></label><label>УЗ · лонг<input id="folder_uz_long"></label><label>УЗ · Shorts<input id="folder_uz_shorts"></label>
+<label>Егор лонг<input id="folder_ru_long"></label><label>Егор шортс<input id="folder_ru_shorts"></label><label>Сардор лонг<input id="folder_uz_long"></label><label>Сардор шортс<input id="folder_uz_shorts"></label><label>Саид лонг<input id="folder_said_long"></label><label>Саид шортс<input id="folder_said_shorts"></label>
 <button id="saveDriveFolders">Сохранить папки</button></details></div>
 <div class="surface"><label>Папка результата на сервере<input id="outputFolder" readonly></label><button id="browseFolder" class="wide">Выбрать папку</button>
 <div id="folderBrowser" hidden><h3>Папки сервера</h3><p id="folderPath"></p><div class="mediaButtons"><button id="folderRoots">Диски</button><button id="folderUp">↑ Выше</button></div><div id="folders"></div><button id="folderMore" hidden>Ещё папки</button><button id="useFolder" class="primary wide">Выбрать эту папку</button><button id="closeFolders">Закрыть</button><p id="folderFree" class="hint"></p></div>

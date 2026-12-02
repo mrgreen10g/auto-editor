@@ -13,9 +13,22 @@ NAV = '#3F303E'
 NAV_MUTED = '#D9BFC0'
 
 
-def theme(root):
+PALETTES = {
+    'dark': dict(BG='#483644', WHITE='#57434F', INK='#FFF2E5', MUTED='#D9BFC0', LINE='#886773', TEAL='#E3A56F', PALE='#71515C', NAV='#3F303E', NAV_MUTED='#D9BFC0'),
+    'peach': dict(BG='#F3E5DD', WHITE='#FFF8F0', INK='#3E2D38', MUTED='#78616C', LINE='#CDB5AB', TEAL='#A34F31', PALE='#EAD0C0', NAV='#E6CFC4', NAV_MUTED='#71565E'),
+}
+ACTIVE_THEME = 'dark'
+
+
+def theme(root, name=None):
+    global ACTIVE_THEME
+    from .preferences import read
+    ACTIVE_THEME = name or read().get('interface_theme', 'dark')
+    if ACTIVE_THEME not in PALETTES: ACTIVE_THEME = 'dark'
+    globals().update(PALETTES[ACTIVE_THEME])
+    root.configure(background=BG)
     style = ttk.Style(root)
-    style.theme_use('clam')
+    if style.theme_use() != 'clam': style.theme_use('clam')
     style.configure('.', font=('Segoe UI', 10), background=BG, foreground=INK)
     style.configure('TFrame', background=BG)
     style.configure('Card.TFrame', background=WHITE)
@@ -42,10 +55,10 @@ def theme(root):
     style.map('TCheckbutton', background=[('active', WHITE)],
               indicatorcolor=[('selected', TEAL), ('disabled', LINE)])
     style.configure('Treeview', background=WHITE, fieldbackground=WHITE, foreground=INK,
-                    borderwidth=0, rowheight=36, font=('Segoe UI', 10))
-    style.map('Treeview', background=[('selected', '#875F6C')], foreground=[('selected', INK)])
+                    borderwidth=0, rowheight=30, font=('Segoe UI', 10))
+    style.map('Treeview', background=[('selected', PALE)], foreground=[('selected', INK)])
     style.configure('Treeview.Heading', background=BG, foreground=MUTED,
-                    font=('Segoe UI', 9, 'bold'), padding=(10, 10), relief='flat')
+                    font=('Segoe UI', 9, 'bold'), padding=(10, 6), relief='flat')
     style.map('Treeview.Heading', background=[('active', '#71515C')])
     style.configure('Horizontal.TProgressbar', background=TEAL, troughcolor=LINE,
                     borderwidth=0, lightcolor=TEAL, darkcolor=TEAL)
@@ -67,6 +80,10 @@ def theme(root):
         root.option_add('*'+kind+'.selectBackground',PALE);root.option_add('*'+kind+'.selectForeground',INK)
     from .desktop_art import rounded_styles
     rounded_styles(style,root)
+    if not hasattr(root, '_surfaces'):
+        from .theme_surfaces import Surfaces
+        root._surfaces = Surfaces(root)
+    root._surfaces.refresh()
     return style
 
 
@@ -91,10 +108,10 @@ class ScrollPage(ttk.Frame):
 def card(parent, title, subtitle='', number=None):
     outer = tk.Frame(parent, bg=WHITE, highlightbackground=LINE, highlightthickness=1)
     outer.pack(fill='x', pady=(0, 14))
-    inner = ttk.Frame(outer, style='Card.TFrame', padding=18)
+    inner = ttk.Frame(outer, style='Card.TFrame', padding=12)
     inner.pack(fill='both', expand=True)
     header = ttk.Frame(inner, style='Card.TFrame')
-    header.pack(fill='x', pady=(0, 12))
+    header.pack(fill='x', pady=(0, 8))
     if number:
         tk.Label(header, text=number, bg=PALE, fg=TEAL, padx=8, pady=4,
                  font=('Segoe UI', 10, 'bold')).pack(side='left', padx=(0, 10))

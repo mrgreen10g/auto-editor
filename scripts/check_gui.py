@@ -39,6 +39,24 @@ def check():
     import io
     data=io.BytesIO();snap.convert('RGB').save(data,format='JPEG',quality=85)
     print('SKIN_PREVIEW_START');print(base64.b64encode(data.getvalue()).decode());print('SKIN_PREVIEW_END')
+    # Both themes must update open secondary windows as well as future windows.
+    from hockey_editor.theme_surfaces import toggle
+    secondary=tk.Toplevel(root);secondary.geometry('460x220')
+    frame=ttk.Frame(secondary,padding=12);frame.pack(fill='both',expand=True)
+    label=ttk.Label(frame,text='Проверка оформления');label.pack()
+    sample=ttk.Button(frame,text='Сохранить');sample.pack()
+    native=tk.Text(frame,height=2);native.pack()
+    root.update()
+    toggle(app);root.update();time.sleep(.2);root.update()
+    assert ui.ACTIVE_THEME=='peach'
+    assert secondary.cget('background')==ui.BG
+    assert native.cget('background')==ui.WHITE
+    assert root.tk.call(str(root._surfaces.buttons[str(sample)][2][0]),'get',0,0)==tuple(int(ui.BG[i:i+2],16) for i in (1,3,5))
+    snap=ImageGrab.grab(bbox=(root.winfo_rootx(),root.winfo_rooty(),root.winfo_rootx()+root.winfo_width(),root.winfo_rooty()+root.winfo_height()))
+    data=io.BytesIO();snap.convert('RGB').save(data,format='JPEG',quality=85)
+    print('PEACH_PREVIEW_START');print(base64.b64encode(data.getvalue()).decode());print('PEACH_PREVIEW_END')
+    toggle(app);root.update();secondary.destroy();root.update()
+    assert ui.ACTIVE_THEME=='dark'
     from check_keyboard import check as check_keyboard
     check_keyboard(root)
 
@@ -489,6 +507,7 @@ def check():
         attach(review_plan,app.project.blocks[0],app.project)
         app.display_plan(review_plan)
         dialog=ReviewDialog(root,app.project,app.plan,tmp,app.display_plan);root.update()
+        assert 200<=dialog.panes.sashpos(0)<=dialog.panes.winfo_width()-240
         # Phone RDP / short desktop: action buttons must never be below the window.
         button_style=ttk.Style(root);original_button_font=button_style.lookup('TButton','font')
         for size in ('1120x600','850x480','640x480','640x400'):

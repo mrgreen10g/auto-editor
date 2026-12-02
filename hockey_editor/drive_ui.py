@@ -4,8 +4,9 @@ from tkinter import ttk,filedialog,messagebox
 from . import drive_upload as drive
 
 def show(app):
-    w=tk.Toplevel(app.root);w.title('Google Диск');w.geometry('650x540');w.transient(app.root)
-    body=ttk.Frame(w,padding=16);body.pack(fill='both',expand=True)
+    w=tk.Toplevel(app.root);w.title('Google Диск');w.geometry('650x700');w.transient(app.root)
+    from .ui import ScrollPage
+    page=ScrollPage(w);page.pack(fill='both',expand=True,padx=16,pady=12);body=page.content
     c=drive.public_config();status=tk.StringVar(value=c['account'] or 'Аккаунт не подключён');events=queue.Queue();busy=False
     ttk.Label(body,textvariable=status,wraplength=600).pack(anchor='w',pady=8)
     ttk.Label(body,text='Выберите OAuth JSON типа Desktop app. Вход откроется в браузере на этом сервере. Настройка: docs/GOOGLE_DRIVE_RU.md в исходниках или GOOGLE_DRIVE_RU.txt рядом с программой.',wraplength=600).pack(anchor='w',pady=8)
@@ -52,7 +53,7 @@ def show_upload(app):
     rows=[];keys=list(drive.DESTINATIONS)+['custom'];labels=list(drive.DESTINATIONS.values())+['Другая папка']
     ttk.Label(body,text='Папка назначения').pack(anchor='w',pady=(12,0))
     destination=ttk.Combobox(body,values=labels,state='readonly');destination.pack(fill='x')
-    profile=app.project.profile;destination.current(keys.index(('uz' if profile.startswith('uz_') else 'ru')+('_shorts' if profile.endswith('_shorts') else '_long')))
+    destination.current(keys.index(drive.destination(app.project.profile,app.project.presenter)))
     path=tk.StringVar();ttk.Label(body,text='Ссылка или ID папки').pack(anchor='w',pady=(12,0));ttk.Entry(body,textvariable=path).pack(fill='x')
     def folder_changed(_=None):path.set(drive.public_config()['folders'].get(keys[destination.current()],''))
     destination.bind('<<ComboboxSelected>>',folder_changed);folder_changed()
