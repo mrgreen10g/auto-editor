@@ -59,10 +59,10 @@ def theme(root, name=None):
     style.map('Treeview', background=[('selected', PALE)], foreground=[('selected', INK)])
     style.configure('Treeview.Heading', background=BG, foreground=MUTED,
                     font=('Segoe UI', 9, 'bold'), padding=(10, 6), relief='flat')
-    style.map('Treeview.Heading', background=[('active', '#71515C')])
+    style.map('Treeview.Heading', background=[('active', PALE)])
     style.configure('Horizontal.TProgressbar', background=TEAL, troughcolor=LINE,
                     borderwidth=0, lightcolor=TEAL, darkcolor=TEAL)
-    style.configure('TScrollbar', background='#9A7885', troughcolor=BG,
+    style.configure('TScrollbar', background=LINE, troughcolor=BG,
                     borderwidth=0, arrowcolor=MUTED, arrowsize=12)
     style.configure('TNotebook',background=BG,borderwidth=0)
     style.configure('TNotebook.Tab',background=WHITE,foreground=INK,padding=(10,6),font=('Segoe UI',10,'bold'))

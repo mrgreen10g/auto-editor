@@ -51,6 +51,9 @@ def check():
     assert ui.ACTIVE_THEME=='peach'
     assert secondary.cget('background')==ui.BG
     assert native.cget('background')==ui.WHITE
+    future=tk.Toplevel(root);future.geometry('200x100');root.update()
+    assert future.cget('background')==ui.BG
+    future.destroy()
     assert root.tk.call(str(root._surfaces.buttons[str(sample)][2][0]),'get',0,0)==tuple(int(ui.BG[i:i+2],16) for i in (1,3,5))
     snap=ImageGrab.grab(bbox=(root.winfo_rootx(),root.winfo_rooty(),root.winfo_rootx()+root.winfo_width(),root.winfo_rooty()+root.winfo_height()))
     data=io.BytesIO();snap.convert('RGB').save(data,format='JPEG',quality=85)

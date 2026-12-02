@@ -47,6 +47,14 @@ class Surfaces:
             if w.cget('background')!=ui.BG:w.configure(background=ui.BG)
             return
         if isinstance(w,ttk.Widget):
+            # Explicit widget colours override ttk styles (e.g. the 16:9 badge).
+            if 'foreground' in w.keys():
+                value=str(w.cget('foreground'))
+                if not hasattr(w,'_foreground_role'):
+                    w._foreground_role=next((role for palette in ui.PALETTES.values() for role,col in palette.items() if col.lower()==value.lower()),None)
+                if w._foreground_role:
+                    target=getattr(ui,w._foreground_role)
+                    if value!=target:w.configure(foreground=target)
             current=str(w.cget('style'))
             if not hasattr(w,'_surface_base'):w._surface_base=current or w.winfo_class()
             # Application code changes active navigation styles after creation.
@@ -78,7 +86,7 @@ class Surfaces:
                     for role,col in palette.items():
                         if value==col.lower():roles[option]=role;break
                     if option in roles:break
-            if isinstance(w,(tk.Frame,tk.Label,tk.Checkbutton,tk.Button)):
+            if isinstance(w,(tk.Frame,tk.Label,tk.Checkbutton,tk.Button,tk.Menu)):
                 roles.setdefault('background','inherit')
                 if 'foreground' in keys:roles.setdefault('foreground','INK')
             if isinstance(w,(tk.Text,tk.Entry,tk.Listbox)):

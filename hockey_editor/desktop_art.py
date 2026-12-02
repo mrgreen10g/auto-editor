@@ -76,7 +76,9 @@ def rounded_styles(style,root):
     for name in ('TButton','Primary.TButton','Nav.TButton','ActiveNav.TButton'):
         style.configure(name, font=('Segoe UI',10,'bold'), padding=(12,5),
                         foreground=ui.INK, background=ui.BG, anchor='center')
-    style.configure('Primary.TButton',foreground='#352733')
+    primary_fg='#352733' if ui.ACTIVE_THEME=='dark' else '#FFF8F0'
+    style.configure('Primary.TButton',foreground=primary_fg)
+    style.map('Primary.TButton',foreground=[('disabled',ui.MUTED),('!disabled',primary_fg)])
     for name in ('Nav.TButton','ActiveNav.TButton'):
         style.configure(name,padding=(14,9),anchor='w',font=('Segoe UI',11,'bold'))
 
