@@ -107,7 +107,7 @@ class Gateway:
                             except RemoteError:
                                 self.send_response(416);self.send_header('Content-Range',f'bytes */{stat.st_size}');self.send_header('Content-Length','0');self.end_headers();return
                             self.send_response(206 if partial else 200)
-                            self.send_header('Content-Type','video/mp4');self.send_header('Accept-Ranges','bytes')
+                            self.send_header('Content-Type',ticket.get('mime','video/mp4'));self.send_header('Accept-Ranges','bytes')
                             self.send_header('Content-Length',str(end-start+1));self.send_header('Cache-Control','no-store')
                             self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer')
                             if partial:self.send_header('Content-Range',f'bytes {start}-{end}/{stat.st_size}')
@@ -144,12 +144,12 @@ class Gateway:
                     gateway.authorize(self.headers.get('Authorization',''))
                     if path in {'/api/input-'+k for k in ('presenter','host-links','host-order','status','mkdir','create','script','settings','upload','finish','link','retry','edit','reuse','activate','pause','server-files','server-import','local','script-open','script-save','script-reload','doc-start','doc-status')}:
                         return self.response(200,gateway.bridge.request(path.removeprefix('/api/'),data))
-                    if path not in ('/api/portrait-start','/api/portrait-status','/api/portrait-save','/api/live-scene','/api/live-art','/api/editor-logo-upload','/api/preview-stream','/api/editor-files','/api/editor-state','/api/editor-action','/api/result-status','/api/result-stream','/api/drive-config','/api/drive-start','/api/drive-pause','/api/process-status','/api/process-start','/api/process-cancel','/api/process-config','/api/export-status','/api/folders','/api/export-start','/api/export-cancel','/api/state','/api/item','/api/action','/api/prepare','/api/job','/api/media'):raise RemoteError('Не найдено.',404)
+                    if path not in ('/api/portrait-start','/api/portrait-status','/api/portrait-save','/api/live-scene','/api/live-art','/api/live-source','/api/editor-logo-upload','/api/preview-stream','/api/editor-files','/api/editor-state','/api/editor-action','/api/result-status','/api/result-stream','/api/drive-config','/api/drive-start','/api/drive-pause','/api/process-status','/api/process-start','/api/process-cancel','/api/process-config','/api/export-status','/api/folders','/api/export-start','/api/export-cancel','/api/state','/api/item','/api/action','/api/prepare','/api/job','/api/media'):raise RemoteError('Не найдено.',404)
                     result=gateway.bridge.request(path.removeprefix('/api/'),data)
-                    if path in ('/api/result-stream','/api/preview-stream'):
+                    if path in ('/api/result-stream','/api/preview-stream','/api/live-source'):
                         with gateway.lock:
                             now=time.time();gateway.streams={k:v for k,v in gateway.streams.items() if v['expires']>now}
-                            while len(gateway.streams)>=32:gateway.streams.pop(next(iter(gateway.streams)))
+                            while len(gateway.streams)>=128:gateway.streams.pop(next(iter(gateway.streams)))
                             token=secrets.token_urlsafe(32)
                             gateway.streams[token]=dict(result,expires=now+1800,authorization=self.headers.get('Authorization',''))
                         return self.response(200,{'url':'/stream/'+token})

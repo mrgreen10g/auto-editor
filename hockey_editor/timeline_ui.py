@@ -10,7 +10,7 @@ from tkinter import ttk,messagebox,simpledialog
 from . import ui
 from .editing import EditHistory,store_plan
 from .timeline import Insert,Card,frame,format_time,parse_time
-from .preview import PreviewPlayer
+from .live_player import LivePlayer, captions
 from .engine import Engine
 from .episode import EpisodeEngine
 from .media import run,Cancelled
@@ -39,16 +39,16 @@ class TimelineEditor:
         button(top,'+ Игра',lambda:self.pick_clip(True));button(top,'+ Плашка',self.add_card)
         button(top,'Удалить',self.delete)
         button(top,'Проверка речи',self.review_speech)
-        self.build_button=button(top,'Собрать предпросмотр',self.build_preview)
+        self.build_button=button(top,'Повторить подготовку',self.build_preview)
         self.cancel_button=ttk.Button(top,text='Остановить',command=self.cancel.set,state='disabled');self.cancel_button.pack(side='right')
         upper=ttk.Frame(w,padding=(12,0));upper.pack(fill='both',expand=True)
         left=ttk.Frame(upper);left.pack(side='left',fill='both',expand=True)
-        self.screen=ttk.Label(left,text='Здесь появится видео со звуком, переходами и плашками.\nНажмите «Собрать предпросмотр».',anchor='center')
+        self.screen=ttk.Label(left,text='Здесь появится видео со звуком, переходами и плашками.\nИсходники готовятся автоматически.',anchor='center')
         self.screen.pack(fill='both',expand=True)
-        self.player=PreviewPlayer(self.screen,self.position_changed,lambda e:self.status.set('Предпросмотр: '+e))
+        self.player=LivePlayer(self.screen,self.position_changed,lambda e:self.status.set('Предпросмотр: '+e))
         from .live_cards import LiveCards
         self.overlays=LiveCards(self.project,self.app.cache_path()/'live-cards')
-        self.player.frame_transform=lambda image,t:self.overlays.compose(image,t,self.live_plan or self.plan)
+        self.player.frame_transform=lambda image,t:captions(self.overlays.compose(image,t,self.live_plan or self.plan),t,getattr(self.player,'scene',{}).get('captions',[]))
         playbar=ttk.Frame(left);playbar.pack(fill='x')
         self.play_button=ttk.Button(playbar,text='▶ / ❚❚',command=self.toggle_preview);self.play_button.pack(side='left')
         speed=ttk.Combobox(playbar,values=['1×','1.25×','1.5×','1.75×','2×'],width=6,state='readonly');speed.set('1×');speed.pack(side='left',padx=4)
@@ -59,6 +59,14 @@ class TimelineEditor:
         self.seekbar.bind('<ButtonPress-1>',self.scrub_start)
         self.seekbar.bind('<ButtonRelease-1>',lambda _:self.window.after_idle(self.scrub_end))
         self.clock=ttk.Label(playbar,text='00:00');self.clock.pack(side='right')
+        self.range_start=tk.StringVar(value='00:00.00');self.range_end=tk.StringVar(value='00:00.00')
+        cuts=ttk.Frame(left);cuts.pack(fill='x',pady=4)
+        for title,var in [('I · Начало',self.range_start),('O · Конец',self.range_end)]:
+            ttk.Button(cuts,text=title,command=lambda v=var:self.mark_range(v),width=10).pack(side='left')
+            ttk.Entry(cuts,textvariable=var,width=10).pack(side='left',padx=3)
+        ttk.Button(cuts,text='✂ Вырезать участок',command=self.cut_selection).pack(side='left',padx=3)
+        ttk.Button(cuts,text='Разделить вставку',command=self.split_insert).pack(side='left')
+
         inspector_shell=ttk.Frame(upper,padding=(14,0,0,0),width=260)
         inspector_shell.pack(side='right',fill='y');inspector_shell.pack_propagate(False)
         inspector_actions=ttk.Frame(inspector_shell);inspector_actions.pack(side='bottom',fill='x',pady=(6,0))
@@ -113,7 +121,10 @@ class TimelineEditor:
         label=ttk.Label(bottom,textvariable=self.status,wraplength=720,style='Muted.TLabel');label.pack(side='left',fill='x',expand=True)
         button(bottom,'Применить к проекту',self.apply)
         self.draw();self.poll_id=w.after(80,self.poll);w.grab_set()
-        w.bind('<Control-z>',lambda _:self.undo());w.bind('<Control-y>',lambda _:self.redo())
+        w.bind('<KeyPress>',self.shortcut,add='+')
+        self.canvas.bind('<MouseWheel>',lambda e:(self.canvas.xview_scroll(-int(e.delta/120)*3,'units'),'break')[-1])
+        self.preview_job=None;self.loaded_job=None;self.preparing=False
+        self.build_preview()
 
     @property
     def plan(self):return self.history.plan
@@ -128,6 +139,16 @@ class TimelineEditor:
         for y,text in ((43,'Речь'),(88,'Игра'),(132,'Плашки')):
             c.create_text(8,y,text=text,fill='#dce7f1',anchor='w',font=('Segoe UI',10))
         c.create_rectangle(self.offset,28,width-25,59,fill='#304c66',outline='')
+        from .live_timeline import media_rows
+        cursor=0
+        for m in media_rows(self.project,plan):
+            cursor+=m['end']-m['start'];x=self.offset+cursor*self.scale
+            c.create_line(x,28,x,59,fill='#8ab8d4')
+        try:
+            a=parse_time(self.range_start.get());b=parse_time(self.range_end.get())
+            if b>a:
+                c.create_rectangle(self.offset+a*self.scale,23,self.offset+b*self.scale,153,outline='#ffb1aa',width=2)
+        except ValueError:pass
         if plan.sections:
             for i,s in enumerate(plan.sections):
                 x=self.offset+s['start']*self.scale
@@ -184,12 +205,12 @@ class TimelineEditor:
     def seek(self,t):
         self.cursor=max(0,min(self.plan.duration,t));self.position_changed(self.cursor)
         if self.preview_current:self.player.seek(self.cursor)
-        else:self.status.set('После правок соберите новый предпросмотр. Курсор используется для добавления элементов.')
+        else:self.status.set('Готовятся исходники или звук. Предпросмотр обновится автоматически.')
 
     def toggle_preview(self):
         if self.busy:return
         if not self.preview_current:
-            self.status.set('Дорожка изменена. Нажмите «Обновить предпросмотр», чтобы воспроизводить актуальный монтаж.');return
+            self.status.set('Предпросмотр обновляется автоматически. Дождитесь подготовки звука и исходников.');return
         self.player.toggle()
 
     def scrub_start(self,event=None):
@@ -300,13 +321,46 @@ class TimelineEditor:
         self.selected=None;self.dirty=True;self.update_preview_state();self.select(None)
 
     def update_preview_state(self):
-        from .live_cards import base_key
-        self.preview_current=self.built_key is not None and self.built_key==base_key(self.plan,self.project)
-        if self.preview_current:
-            self.player.redraw();self.status.set('Плашки обновлены в предпросмотре. Правки можно применить к проекту.')
-        else:
-            self.player.stop();self.status.set('Видео-вставки или основа изменились. Соберите предпросмотр для их просмотра.')
-        self.build_button.configure(text='Обновить предпросмотр')
+        self.seekbar.configure(to=self.plan.duration)
+        self.cursor=min(self.cursor,max(0,self.plan.duration-1/30))
+        self.build_preview()
+
+    def mark_range(self,var):
+        var.set(format_time(self.cursor));self.draw()
+
+    def cut_selection(self):
+        try:
+            from .mobile_editing import cut_range
+            a=parse_time(self.range_start.get());b=parse_time(self.range_end.get())
+            plan=cut_range(self.plan,a,b)
+            self.selected=None;self.cursor=min(a,plan.duration-1/30)
+            if self.change(plan):
+                self.range_start.set(format_time(self.cursor));self.range_end.set(format_time(self.cursor));self.draw()
+        except Exception as e:self.status.set(str(e))
+
+    def split_insert(self):
+        if not self.selected or self.selected[0]!='insert':
+            self.status.set('Выберите вставку и поставьте курсор внутри неё.');return
+        plan=copy.deepcopy(self.plan);v=self.item(plan);t=frame(self.cursor)
+        if not v.start+.15<=t<=v.end-.15:
+            self.status.set('По обе стороны разреза должно остаться хотя бы 0,15 секунды.');return
+        right=copy.deepcopy(v);right.source_in+=t-v.start;right.start=t;v.end=t
+        plan.inserts.insert(self.selected[1]+1,right);self.change(plan)
+
+    def shortcut(self,event):
+        if isinstance(event.widget,(tk.Text,tk.Entry,ttk.Entry,ttk.Combobox,tk.Spinbox,ttk.Spinbox)):return
+        code=event.keycode;key=event.keysym.lower();ctrl=bool(event.state&4)
+        if ctrl and (key=='z' or code==90):self.undo()
+        elif ctrl and (key=='y' or code==89):self.redo()
+        elif key=='space':self.toggle_preview()
+        elif key in ('left','right'):self.seek(self.cursor+(-1 if key=='left' else 1)*(1 if event.state&1 else 1/30))
+        elif key=='i' or code==73:self.mark_range(self.range_start)
+        elif key=='o' or code==79:self.mark_range(self.range_end)
+        elif key=='delete':
+            if self.selected:self.delete()
+            else:self.cut_selection()
+        else:return
+        return 'break'
 
     def review_speech(self):
         if self.busy:return
@@ -378,41 +432,27 @@ class TimelineEditor:
         except Exception as error:messagebox.showerror('Дорожка',str(error),parent=self.window)
 
     def build_preview(self):
-        if self.busy:return
-        self.player.stop();self.busy=True;self.cancel.clear();self.preview_current=False
-        for b in self.buttons:b.configure(state='disabled')
-        self.cancel_button.configure(state='normal')
-        self.status.set('Собираю предпросмотр '+('360×640' if self.project.profile.endswith('_shorts') else '640×360')+' со звуком. Это может занять несколько минут.')
-        from .live_cards import base_plan,base_key
-        key=base_key(self.plan,self.project)
-        project=copy.deepcopy(self.project);plan=base_plan(self.plan)
-        root=self.app.cache_path()/'timeline-preview';root.mkdir(parents=True,exist_ok=True)
-        target=root/f'preview-{uuid.uuid4().hex[:10]}.mp4';audio=target.with_suffix('.wav')
-        def work():
-            try:
-                engine_class=EpisodeEngine if plan.sections else Engine
-                engine_class(project,self.index,root,self.cancel,lambda s:self.jobs.put(('log',s))).render(plan,target,draft=True)
-                run(['-y','-i',target,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le',audio],self.cancel)
-                self.jobs.put(('ready',(target,audio,plan.duration,key)))
-            except Cancelled:self.jobs.put(('log','Сборка предпросмотра остановлена. Правки сохранены в окне.'))
-            except Exception as error:self.jobs.put(('log','Предпросмотр не собран: '+str(error)))
-            finally:self.jobs.put(('done',None))
-        self.worker=threading.Thread(target=work,daemon=True);self.worker.start()
+        from .live_timeline import service
+        self.player.stop()
+        try:
+            self.preparation=service(self.app)
+            self.preview_job=self.preparation.request(self.project,self.plan,retry=True)
+            self.preparing=True;self.preview_current=False
+            self.status.set('Предпросмотр обновляется автоматически; готовые исходники используются повторно.')
+        except Exception as e:
+            self.preparing=False;self.status.set('Предпросмотр: '+str(e))
 
     def poll(self):
         if self.closed:return
-        try:
-            while True:
-                kind,value=self.jobs.get_nowait()
-                if kind=='log':self.status.set(value)
-                elif kind=='ready' and not self.closing:
-                    self.built_key=value[3];self.preview_current=True;self.player.load(*value[:3],position=self.cursor);self.build_button.configure(text="Обновить предпросмотр");self.status.set('Предпросмотр готов. Нажмите ▶ или выберите время на дорожке.')
-                elif kind=='done':
-                    self.busy=False
-                    for b in self.buttons:b.configure(state='normal')
-                    self.cancel_button.configure(state='disabled')
-                    if self.closing:self.closing=False;self.close();return
-        except queue.Empty:pass
+        if self.preparing:
+            job=self.preparation.status(self.preview_job)
+            self.status.set(job.get('message','Подготовка предпросмотра…'))
+            if job['status']=='ready':
+                self.preparing=False;self.preview_current=True;self.loaded_job=self.preview_job
+                self.player.load_scene(job['scene'],self.cursor)
+                self.status.set('Живой монтаж · Space: просмотр · I / O: границы · стрелки: кадр · Shift + стрелки: секунда')
+            elif job['status']=='error':self.preparing=False
+            elif job['status']=='superseded':self.build_preview()
         self.poll_id=self.window.after(80,self.poll)
 
     def close(self):

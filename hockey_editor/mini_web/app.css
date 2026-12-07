@@ -17,3 +17,8 @@ body{padding-top:calc(18px + max(env(safe-area-inset-top),var(--tg-content-safe-
 #timelineMenu{position:fixed;z-index:5;max-width:calc(100vw - 16px);padding:6px;background:#192b36f5;border:1px solid var(--accent);border-radius:12px;box-shadow:0 4px 18px #0007}#timelineMenu>div{display:flex;gap:4px}#timelineMenu button{font-size:12px;min-height:40px;padding:6px 9px}#timelineMenu small{display:block;letter-spacing:0;font-size:11px;margin:4px}#timelineEdges{margin-top:4px}
 /* Browsers are local to the initiating field, never inserted above the page. */
 [hidden]{display:none!important}.material-browser{margin:12px 0;border:1px solid var(--accent)}#materialFiles{display:grid;gap:6px;max-height:280px;overflow:auto}#materialPath{overflow-wrap:anywhere;font-size:13px}.presenter-heading{display:flex;justify-content:space-between;align-items:center}.presenter-heading button{font-size:24px;padding:4px 16px}.presenter-row{display:flex;align-items:end;gap:6px;margin:10px 0}.presenter-row label{flex:1;min-width:0;margin:0}.presenter-row button{padding:12px;min-width:42px}#presenterSummary{overflow-wrap:anywhere}input[type=range]{padding:0;accent-color:var(--accent);min-height:36px}
+
+#liveStage.live{display:block;background:#000;aspect-ratio:16/9;max-height:48dvh;margin:auto;overflow:hidden}
+#liveStage.live #liveCanvas{position:relative;display:block;width:100%;height:auto;max-height:48dvh;object-fit:contain}
+#liveAudio{width:100%;margin:8px 0}
+@media(min-width:1000px){#editorPanel .montage-player{position:sticky;top:8px;z-index:2}#timelineScroll{max-height:36dvh}}

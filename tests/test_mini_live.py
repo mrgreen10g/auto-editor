@@ -41,11 +41,24 @@ class LivePreviewTests(unittest.TestCase):
   before=self.app.plan.to_dict()
   with self.assertRaises(RemoteError):self.bridge.editor.apply(self.data(op='save',id='card:0',start=1,end=4,text='Три гола',scale=float('nan')))
   self.assertEqual(before,self.app.plan.to_dict())
- def test_scene_and_preparation_leave_asset_cards_in_bed(self):
+ def test_scene_exposes_playlist_but_never_filesystem_paths(self):
+  from unittest.mock import Mock
   self.app.plan.cards.append(Card(4,6,'ТГ','',asset=self.app.project.host))
-  state=scene(self.bridge,self.data());self.assertEqual(len(state['cards']),1)
-  spec,digest=prepare(self.bridge,self.data());self.assertEqual(len(spec['plan'].cards),1);self.assertTrue(spec['plan'].cards[0].asset)
-  self.assertEqual(digest,state['key']);self.assertEqual(len(self.app.plan.cards),2)
+  prep=Mock();prep.request.return_value='scene-key'
+  prep.status.return_value=dict(status='ready',scene=dict(sources={'id':dict(file='private.mp4',wav='private.wav')},audio=dict(id='audio',file='private.m4a',wav='private.wav')))
+  with patch('hockey_editor.live_timeline.service',return_value=prep):state=scene(self.bridge,self.data())
+  self.assertEqual(len(state['cards']),1);self.assertEqual(state['key'],'scene-key')
+  self.assertNotIn('private',str(state));self.assertEqual(len(self.app.plan.cards),2)
+ def test_source_ticket_rejects_stale_scene_and_arbitrary_path(self):
+  from unittest.mock import Mock
+  from hockey_editor.mini_live import source
+  from hockey_editor.live_timeline import request_key
+  k=request_key(self.app.project,self.app.plan);prep=Mock()
+  prep.status.return_value=dict(status='ready',scene=dict(sources={},audio=dict(id='audio',file=self.app.project.host)))
+  with patch('hockey_editor.live_timeline.service',return_value=prep):
+   with self.assertRaises(RemoteError):source(self.bridge,self.data(key='stale',id='audio'))
+   with self.assertRaises(RemoteError):source(self.bridge,self.data(key=k,id=self.app.project.host))
+   result=source(self.bridge,self.data(key=k,id='audio'));self.assertEqual(result['file'],self.app.project.host)
  def test_live_job_survives_card_revision_but_not_video_change(self):
   import time
   file=self.root/'bed.mp4';file.write_bytes(b'video')

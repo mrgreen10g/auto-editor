@@ -1198,6 +1198,8 @@ class App(EpisodeMixin,MatchMixin):
         count=len(pending(plan))
         if count:self.review_note.set(f'Анализ завершён. Плашки сохранены; нужно проверить: {count}. Нажмите «Проверить спорные плашки».')
         self.update_summary()
+        from .live_timeline import schedule
+        self.live_request=schedule(self)
 
     def poll(self):
         if hasattr(self,'mini'):self.mini.drain()
@@ -1281,6 +1283,12 @@ class App(EpisodeMixin,MatchMixin):
                         continue_timing(self)
         except queue.Empty:
             pass
+        if not self.busy and getattr(self,'live_request',None):
+            job=self.live_preparation.status(self.live_request)
+            if job['status']=='working':self.status.set(job.get('message','Подготовка предпросмотра…'))
+            elif job['status'] in ('ready','error'):
+                self.status.set('Живой предпросмотр готов. Откройте монтажную дорожку.' if job['status']=='ready' else 'Предпросмотр: '+job.get('message','ошибка подготовки'))
+                self.live_request=None
         self.poll_id = self.root.after(100, self.poll)
 
     def preview(self):
@@ -1308,6 +1316,7 @@ class App(EpisodeMixin,MatchMixin):
         if self.poll_id:
             self.root.after_cancel(self.poll_id)
         if hasattr(self,'mini'):self.mini.close()
+        if hasattr(self,'live_preparation'):self.live_preparation.cancel.set()
         self.root.destroy()
 
 

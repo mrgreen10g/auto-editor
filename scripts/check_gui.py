@@ -264,6 +264,11 @@ def check():
             [Insert(str(clip),6,9,1,'Игра',source_min=.5,source_max=7)],
             [Card(0,5,'РАЗБОР МАТЧА','СКА — Лада'),Card(9,12,'ПРОГНОЗ','Лада\nФора (+2)')],[],12,0)
         app.display_plan(edited_plan);editor=TimelineEditor(app);root.update()
+        def wait_preview():
+            deadline=time.monotonic()+120
+            while editor.preparing and time.monotonic()<deadline:root.update();time.sleep(.03)
+            assert editor.preview_current,editor.status.get()
+
         for widget in (editor.apply_button,editor.replace_button):
             assert widget.winfo_ismapped()
             assert widget.winfo_rooty()+widget.winfo_height()<=editor.canvas.winfo_rooty()
@@ -277,19 +282,19 @@ def check():
         with patch.object(app,'cache_path',return_value=tmp/'editor-cache'):
             editor.build_preview()
             deadline=time.monotonic()+120
-            while editor.busy and time.monotonic()<deadline:root.update();time.sleep(.03)
+            while (editor.busy or editor.preparing) and time.monotonic()<deadline:root.update();time.sleep(.03)
         assert not editor.busy and editor.preview_current,editor.status.get()
         editor.player.seek(1,True)
         deadline=time.monotonic()+8
         while editor.player.position<1.5 and time.monotonic()<deadline:root.update();time.sleep(.03)
         assert editor.player.image is not None and editor.player.position>=1.5
         editor.player.stop()
-        editor.select(('card',1));editor.text.delete('1.0','end');editor.text.insert('1.0','Лада +2 · обновлено');editor.edit()
+        editor.select(('card',1));editor.text.delete('1.0','end');editor.text.insert('1.0','Лада +2 · обновлено');editor.edit();wait_preview()
         editor.geometry_fields['offset_x'][0].set('35');editor.geometry_fields['scale'][0].set('0.8')
         editor.preview_card_edit();deadline=time.monotonic()+.4
         while time.monotonic()<deadline:root.update();time.sleep(.02)
         assert editor.live_plan.cards[1].offset_x==35 and editor.plan.cards[1].offset_x==0
-        editor.edit();assert editor.plan.cards[1].scale==.8
+        editor.edit();wait_preview();assert editor.plan.cards[1].scale==.8
         assert editor.preview_current  # text updates over the existing video
         before=editor.player.path
         editor.seek(7);editor.toggle_preview();root.update()
@@ -302,11 +307,11 @@ def check():
         editor.change(snapshot);assert editor.preview_current and len(editor.history.undo_stack)==depth
         changed=copy.deepcopy(editor.plan);changed.inserts[0].start+=.2
         editor.change(changed);assert not editor.preview_current
-        editor.undo();assert editor.preview_current
+        editor.undo();wait_preview();assert editor.preview_current
         with patch.object(app,'cache_path',return_value=tmp/'editor-cache'):
             editor.build_preview()
             deadline=time.monotonic()+120
-            while editor.busy and time.monotonic()<deadline:root.update();time.sleep(.03)
+            while (editor.busy or editor.preparing) and time.monotonic()<deadline:root.update();time.sleep(.03)
         assert editor.preview_current and abs(editor.player.position-paused_position)<.04,(editor.status.get(),paused_position,editor.player.position)
         editor.apply();editor.scrub_start();editor.seekvar.set(3.25);editor.scrub_end();editor.toggle_preview()
         deadline=time.monotonic()+8
@@ -340,7 +345,7 @@ def check():
         assert editor.cursor==6
         with patch.object(app,'cache_path',return_value=tmp/'episode-cache'):
             editor.build_preview();deadline=time.monotonic()+120
-            while editor.busy and time.monotonic()<deadline:root.update();time.sleep(.03)
+            while (editor.busy or editor.preparing) and time.monotonic()<deadline:root.update();time.sleep(.03)
         assert editor.preview_current,editor.status.get()
         editor.apply();editor.close();assert len(saved_episode(app.project).sections)==2
         app.project.save(tmp/'episode.hockeyproj')

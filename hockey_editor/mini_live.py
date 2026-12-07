@@ -37,15 +37,35 @@ def key(project,plan):
 def scene(bridge,data):
     bridge.check_revision(data);app=bridge.app
     if not app.plan:raise RemoteError('Сначала определите тайминги.')
+    from .live_timeline import service
+    prep=service(app);key=prep.request(app.project,app.plan,retry=bool(data.get('retry')))
+    job=prep.status(key)
+    if job['status']!='ready':return dict(key=key,status=job['status'],message=job.get('message',''))
+    result=copy.deepcopy(job['scene']);result['key']=key;result['status']='ready'
+    for value in result['sources'].values():
+        value.pop('file',None);value.pop('wav',None)
+    result['audio'].pop('file',None);result['audio'].pop('wav',None)
     from .timeline import game_transitions
-    from .shorts import panel_intervals
-    p=app.plan;s=app.project.settings
-    return dict(key=key(app.project,p),width=720 if app.project.profile.endswith('_shorts') else 1280,
-                height=1280 if app.project.profile.endswith('_shorts') else 720,duration=p.duration,
-                settings=dict(transitions=s.transitions,animate_cards=s.animate_cards,wobble=s.wobble),
-                panels=panel_intervals(p) if app.project.profile.endswith('_shorts') else [],
-                games=[(v.start,v.end+tail) for v,tail,_,_ in game_transitions(p)],
-                cards=[dict(id=f'card:{i}',index=i,**asdict(c)) for i,c in enumerate(p.cards) if not c.asset and c.title not in ('АРХИВНЫЕ КАДРЫ','КАДРЫ МАТЧА')])
+    result['games']=[(v.start,v.end+tail) for v,tail,_,_ in game_transitions(app.plan)]
+    result['cards']=[dict(id=f'card:{i}',index=i,**asdict(c)) for i,c in enumerate(app.plan.cards)
+                     if not c.asset and c.title not in ('АРХИВНЫЕ КАДРЫ','КАДРЫ МАТЧА')]
+    return result
+
+
+def source(bridge,data):
+    bridge.check_revision(data)
+    from .live_timeline import service,request_key
+    app=bridge.app
+    if not app.plan:raise RemoteError('Нет монтажной дорожки.',404)
+    key=request_key(app.project,app.plan)
+    if data.get('key')!=key:raise RemoteError('Монтаж изменился. Обновите предпросмотр.',409)
+    job=service(app).status(key)
+    if job['status']!='ready':raise RemoteError('Исходники ещё готовятся.',409)
+    scene=job['scene'];ident=data.get('id')
+    value=scene['audio'] if ident==scene['audio']['id'] else scene['sources'].get(ident)
+    if not value:raise RemoteError('Источник не принадлежит монтажной дорожке.',404)
+    path=Path(value['file']);st=path.stat()
+    return dict(file=str(path),identity=[st.st_size,st.st_mtime_ns],mime='audio/mp4' if path.suffix=='.m4a' else 'video/mp4')
 
 
 def artwork(bridge,data):

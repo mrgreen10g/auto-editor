@@ -90,10 +90,10 @@
 </section>
 <section id="editorPanel" hidden>
 <div class="surface montage-player">
-<button id="livePreview" class="primary wide">Живой предпросмотр</button><p id="liveStatus" class="hint"></p><button id="liveMove" hidden>Двигать плашки на видео</button>
+<button id="livePreview" class="primary wide">Повторить подготовку предпросмотра</button><p id="liveStatus" class="hint"></p><button id="liveMove" hidden>Двигать плашки на видео</button>
 <div class="mediaButtons"><button id="fullPreview" class="primary">Точный предпросмотр целиком</button><button id="rangePreview">Точный участок</button></div>
 <p id="previewStatus" class="hint">Подготовьте предпросмотр, чтобы проверить монтаж до рендера.</p>
-<div id="liveStage"><video id="editVideo" controls playsinline hidden></video><canvas id="liveCanvas" hidden></canvas></div>
+<audio id="liveAudio" controls hidden></audio><div id="liveStage"><video id="editVideo" controls playsinline hidden></video><canvas id="liveCanvas" hidden></canvas></div>
 <div class="transport"><button id="frameBack" aria-label="Предыдущий кадр">− кадр</button><strong id="playheadTime">00:00.00</strong><button id="frameForward" aria-label="Следующий кадр">+ кадр</button></div>
 <input id="timelineSeek" type="range" min="0" max="1" step="0.0333333333" value="0" aria-label="Позиция в выпуске">
 <div class="transport"><label>Скорость<select id="editSpeed"><option value="1">1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></label><button id="editUndo">↶ Отмена</button><button id="editRedo">↷ Вернуть</button></div>

@@ -189,6 +189,7 @@ def check():
                 kit=root/'telegram-kit';kit.mkdir();tg=kit/'telegram.mp4';tg.write_bytes(Path(original_host).read_bytes())
                 app.project.asset_folder=str(kit);app.project.assets['telegram']=str(tg)
                 click('#editTab');expect(page.locator('#editRows .item')).to_have_count(1)
+                page.wait_for_function("() => liveActive && !previewPreparing",timeout=90000)
                 click('#elementList > summary');page.get_by_text('Добавить Telegram-вставку',exact=True).click()
                 page.locator('#rangeStart').fill('00:05.00');page.locator('#rangeEnd').fill('00:05.80');click('#newTelegram')
                 assert app.plan.cards[-1].title=='ТЕЛЕГРАМ' and app.plan.cards[-1].asset==str(tg.resolve())
@@ -256,7 +257,7 @@ def check():
                 page.locator('#rangeEnd').fill('99:00.00');click('#cutRange');expect(page.locator('#errorDialog')).to_be_visible();click('#closeError')
                 # The alternate path imports existing server files without uploading.
                 # Live card edits reuse the exact video bed; final plan persists geometry.
-                click('#livePreview');assert page.evaluate('liveActive'), (page.locator('#errorText').inner_text(),app.log_lines,errors)
+                click('#livePreview');page.wait_for_function("() => liveActive && !previewPreparing",timeout=90000);assert page.evaluate('liveActive'), (page.locator('#errorText').inner_text(),app.log_lines,errors)
                 page.wait_for_function("() => liveActive && !previewPreparing",timeout=90000)
                 page.evaluate("seekTimeline(2)")
                 page.wait_for_function("() => liveImages.size>0",timeout=15000)
