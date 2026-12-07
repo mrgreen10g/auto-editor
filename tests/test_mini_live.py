@@ -45,7 +45,7 @@ class LivePreviewTests(unittest.TestCase):
   from unittest.mock import Mock
   self.app.plan.cards.append(Card(4,6,'ТГ','',asset=self.app.project.host))
   prep=Mock();prep.request.return_value='scene-key'
-  prep.status.return_value=dict(status='ready',scene=dict(sources={'id':dict(file='private.mp4',wav='private.wav')},audio=dict(id='audio',file='private.m4a',wav='private.wav')))
+  prep.status.return_value=dict(status='ready',scene=dict(layers=[],sources={'id':dict(file='private.mp4',wav='private.wav')},audio=dict(id='audio',file='private.m4a',wav='private.wav')))
   with patch('hockey_editor.live_timeline.service',return_value=prep):state=scene(self.bridge,self.data())
   self.assertEqual(len(state['cards']),1);self.assertEqual(state['key'],'scene-key')
   self.assertNotIn('private',str(state));self.assertEqual(len(self.app.plan.cards),2)

@@ -42,6 +42,8 @@ class LiveCards:
         return self.images[key]
 
     def compose(self,source,t,plan):
+        from .insert_limit import apply
+        plan=apply(copy.copy(plan),self.project.settings.insert_frequency)
         result=source.convert('RGBA');s=self.project.settings
         cw,ch=(720,1280) if self.project.profile.endswith('_shorts') else (1280,720)
         sx=result.width/cw;sy=result.height/ch

@@ -46,7 +46,7 @@ def scene(bridge,data):
         value.pop('file',None);value.pop('wav',None)
     result['audio'].pop('file',None);result['audio'].pop('wav',None)
     from .timeline import game_transitions
-    result['games']=[(v.start,v.end+tail) for v,tail,_,_ in game_transitions(app.plan)]
+    result['games']=list({(v['group_start'],v['group_end']) for v in result['layers'] if v['kind']=='game'})
     result['cards']=[dict(id=f'card:{i}',index=i,**asdict(c)) for i,c in enumerate(app.plan.cards)
                      if not c.asset and c.title not in ('АРХИВНЫЕ КАДРЫ','КАДРЫ МАТЧА')]
     return result

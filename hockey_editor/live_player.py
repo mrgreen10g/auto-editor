@@ -1,5 +1,5 @@
 """Direct source decoding for the desktop timeline; no timeline MP4 encoder."""
-import math, os, queue, threading, uuid, wave
+import math, os, queue, threading, time, uuid, wave
 from pathlib import Path
 from PIL import Image, ImageDraw
 from .preview import PreviewPlayer
@@ -124,9 +124,11 @@ class LivePlayer(PreviewPlayer):
                         segment=fast
                 n=0
                 while generation==self.generation:
+                    if play and self.started is not None:n=max(n,int((time.monotonic()-self.started)*15*speed))
                     t=position+n/15
                     if t>=scene['duration']:break
-                    put(('frame',compose(scene,t,reader),segment));n+=1
+                    image=compose(scene,t,reader);image.info['timeline_time']=t
+                    put(('frame',image,segment));n+=1
                     if not play:break
                 put(('end',None,None))
                 # winsound owns the file until playback stops, not until decoding ends.
@@ -138,3 +140,12 @@ class LivePlayer(PreviewPlayer):
                     try:segment.unlink(missing_ok=True)
                     except OSError:pass
         threading.Thread(target=decode,daemon=True).start();self.tick(generation)
+
+    def tick(self,generation):
+        if self.closed or generation!=self.generation:return
+        if self.pending is None:
+            try:self.pending=self.queue.get_nowait()
+            except queue.Empty:pass
+        if self.pending and self.pending[0]=='frame':
+            self.index=round((self.pending[1].info['timeline_time']-self.base)*15)
+        super().tick(generation)

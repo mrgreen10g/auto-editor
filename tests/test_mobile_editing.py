@@ -1,4 +1,4 @@
-import copy,tempfile,unittest
+import copy,tempfile,unittest,json
 from pathlib import Path
 from unittest.mock import patch,Mock
 from test_mini_app import app_fixture
@@ -29,6 +29,15 @@ class MobileEditingTests(unittest.TestCase):
   self.assertEqual([(m['start'],m['end']) for m in p.media],[(10,12),(14,18)])
   self.assertEqual([(i.start,i.end,i.source_in) for i in p.inserts],[(1,2,0),(2,5,3)])
   self.assertEqual((p.cards[0].start,p.cards[0].end),(1,2));self.assertEqual(p.review_items[0]['end'],2)
+ def test_split_insert_preserves_source_and_undo(self):
+  self.app.plan.inserts=[Insert(self.app.project.host,1,7,0,'Игра',source_max=8)]
+  before=json.loads(json.dumps(self.app.plan.to_dict()))
+  self.act(op='split',id='insert:0',time=3)
+  self.assertEqual([(v.start,v.end,v.source_in) for v in self.app.plan.inserts],[(1,3,0),(3,7,2)])
+  self.assertEqual(self.app.plan.duration,8)
+  self.act(op='undo');self.assertEqual(self.app.plan.to_dict(),before)
+  with self.assertRaises(RemoteError):self.act(op='split',id='insert:0',time=1.03)
+  self.assertEqual(self.app.plan.to_dict(),before)
  def test_cut_updates_section_keep_and_line_count(self):
   p=self.app.plan;p.sections=[dict(start=0,end=8,block_id=self.app.project.blocks[0].uid,title='Матч',keep=[(0,8)],line_start=0,line_count=1,source_start=0,source_end=8)]
   result=cut_range(p,2,3)

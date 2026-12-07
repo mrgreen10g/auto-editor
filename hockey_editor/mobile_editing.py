@@ -179,7 +179,13 @@ class Editor:
                     kind,index=str(data['id']).split(':');items=p.cards if kind=='card' else p.inserts if kind=='insert' else [];i=int(index)
                     if not 0<=i<len(items):raise RemoteError('Элемент не найден. Обновите монтаж.')
                     item=items[i]
-                    if op=='delete':items.pop(i);label='Удалён элемент монтажа'
+                    if op=='split':
+                        if kind!='insert':raise RemoteError('Разделение доступно для видео-вставок.')
+                        t=frame(parse_time(data.get('time')))
+                        if not item.start+.15<=t<=item.end-.15:raise RemoteError('Поставьте курсор внутри вставки, оставив хотя бы 0,15 секунды по краям.')
+                        right=copy.deepcopy(item);right.source_in+=t-item.start;right.start=t;item.end=t
+                        items.insert(i+1,right);label='Разделена видео-вставка'
+                    elif op=='delete':items.pop(i);label='Удалён элемент монтажа'
                     elif op=='save':
                         item.start=frame(parse_time(data['start']));item.end=frame(parse_time(data['end']))
                         text=str(data.get('text','')).strip()

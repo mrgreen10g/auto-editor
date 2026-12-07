@@ -100,6 +100,8 @@ def prepare_proxy(spec, root, cancel):
 def build(project, plan, root, cancel, log=lambda _:None):
     from .timeline import game_transitions, zoom_windows
     from .shorts import panel_intervals
+    from .insert_limit import apply
+    plan=apply(copy.deepcopy(plan),project.settings.insert_frequency)
     root=Path(root);root.mkdir(parents=True,exist_ok=True)
     sources={};specs={};host=[];layers=[];cursor=0
     def spans(row,kind,a,b,dest):
@@ -140,6 +142,22 @@ def build(project, plan, root, cancel, log=lambda _:None):
     scene['audio']=prepare_audio(project,plan,scene,root,cancel)
     return scene
 
+def audio_result(key,target,wav):
+    import numpy as np
+    meta=wav.with_suffix('.peaks.json')
+    if meta.is_file():peaks=json.loads(meta.read_text())
+    else:
+        peaks=[]
+        with wave.open(str(wav),'rb') as src:
+            count=max(1,src.getframerate()//10)
+            while True:
+                data=src.readframes(count)
+                if not data:break
+                samples=np.frombuffer(data,dtype='<i2').astype(np.float32)/32768
+                peaks.append(round(float(np.max(np.abs(samples))),3))
+        meta.write_text(json.dumps(peaks))
+    return dict(id=key,file=str(target),wav=str(wav),peaks=peaks,peak_rate=10)
+
 def prepare_audio(project,plan,scene,root,cancel):
     from .card_sounds import create
     from .voice_safety import voice_filters,measured_gain
@@ -147,7 +165,7 @@ def prepare_audio(project,plan,scene,root,cancel):
     s=project.settings;fx=create(plan,s,root)
     key=digest([scene['host'],identity(project.music),asdict(s),identity(fx) if fx else None])
     target=root/(key+'.m4a');wav=root/(key+'-mix.wav')
-    if target.is_file() and wav.is_file():return dict(id=key,file=str(target),wav=str(wav))
+    if target.is_file() and wav.is_file():return audio_result(key,target,wav)
     joined=root/(key+'-joined.wav');temp=root/(key+'.partial.m4a');temp_wav=root/(key+'-mix.partial.wav')
     try:
         with wave.open(str(joined),'wb') as dst:
@@ -184,7 +202,7 @@ def prepare_audio(project,plan,scene,root,cancel):
         temp.replace(target);temp_wav.replace(wav)
     finally:
         joined.unlink(missing_ok=True);temp.unlink(missing_ok=True);temp_wav.unlink(missing_ok=True)
-    return dict(id=key,file=str(target),wav=str(wav))
+    return audio_result(key,target,wav)
 
 class Preparation:
     """One coalescing worker, no Tk calls; old jobs cannot replace a newer scene."""

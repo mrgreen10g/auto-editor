@@ -31,16 +31,17 @@ class TimelineEditor:
         w.minsize(920,650);w.configure(bg=ui.BG);w.transient(app.root)
         w.protocol('WM_DELETE_WINDOW',self.close)
         self.status=tk.StringVar(value='Выберите элемент. Перетаскивайте середину для сдвига, края — для обрезки.')
+        ttk.Style(w).configure('Timeline.TButton',padding=(6,4),font=('Segoe UI',9,'bold'))
         top=ttk.Frame(w,padding=10);top.pack(fill='x')
         self.buttons=[]
         def button(parent,text,command):
-            b=ttk.Button(parent,text=text,command=command);b.pack(side='left',padx=3);self.buttons.append(b);return b
+            b=ttk.Button(parent,text=text,command=command,style='Timeline.TButton');b.pack(side='left',padx=3);self.buttons.append(b);return b
         button(top,'↶ Отменить',self.undo);button(top,'↷ Повторить',self.redo)
         button(top,'+ Игра',lambda:self.pick_clip(True));button(top,'+ Плашка',self.add_card)
         button(top,'Удалить',self.delete)
         button(top,'Проверка речи',self.review_speech)
         self.build_button=button(top,'Повторить подготовку',self.build_preview)
-        self.cancel_button=ttk.Button(top,text='Остановить',command=self.cancel.set,state='disabled');self.cancel_button.pack(side='right')
+
         upper=ttk.Frame(w,padding=(12,0));upper.pack(fill='both',expand=True)
         left=ttk.Frame(upper);left.pack(side='left',fill='both',expand=True)
         self.screen=ttk.Label(left,text='Здесь появится видео со звуком, переходами и плашками.\nИсходники готовятся автоматически.',anchor='center')
@@ -64,8 +65,9 @@ class TimelineEditor:
         for title,var in [('I · Начало',self.range_start),('O · Конец',self.range_end)]:
             ttk.Button(cuts,text=title,command=lambda v=var:self.mark_range(v),width=10).pack(side='left')
             ttk.Entry(cuts,textvariable=var,width=10).pack(side='left',padx=3)
-        ttk.Button(cuts,text='✂ Вырезать участок',command=self.cut_selection).pack(side='left',padx=3)
-        ttk.Button(cuts,text='Разделить вставку',command=self.split_insert).pack(side='left')
+        actions=ttk.Frame(left);actions.pack(fill='x',pady=(0,4))
+        ttk.Button(actions,text='✂ Вырезать участок',command=self.cut_selection).pack(side='left',padx=3)
+        ttk.Button(actions,text='Разделить вставку',command=self.split_insert).pack(side='left')
 
         inspector_shell=ttk.Frame(upper,padding=(14,0,0,0),width=260)
         inspector_shell.pack(side='right',fill='y');inspector_shell.pack_propagate(False)
@@ -149,6 +151,13 @@ class TimelineEditor:
             if b>a:
                 c.create_rectangle(self.offset+a*self.scale,23,self.offset+b*self.scale,153,outline='#ffb1aa',width=2)
         except ValueError:pass
+        scene=getattr(self.player,'scene',{})
+        peaks=scene.get('audio',{}).get('peaks',[]) if self.preview_current else []
+        if peaks:
+            stride=max(1,round(len(peaks)/max(1,plan.duration*self.scale)))
+            for i in range(0,len(peaks),stride):
+                x=self.offset+i/10*self.scale;amplitude=min(13,max(peaks[i:i+stride])*24)
+                c.create_line(x,43-amplitude,x,43+amplitude,fill='#8ab8d4')
         if plan.sections:
             for i,s in enumerate(plan.sections):
                 x=self.offset+s['start']*self.scale
@@ -251,6 +260,8 @@ class TimelineEditor:
 
     def motion(self,event):
         if self.drag and not self.busy:
+            if event.x<20:self.canvas.xview_scroll(-1,'units')
+            elif event.x>self.canvas.winfo_width()-20:self.canvas.xview_scroll(1,'units')
             self.live_plan=self.dragged(self.canvas.canvasx(event.x));self.draw(self.live_plan)
             if self.preview_current and self.selected[0]=='card' and not self.item().asset:self.player.redraw()
 

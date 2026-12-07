@@ -54,6 +54,11 @@ class LiveTimelineTests(unittest.TestCase):
   a=build(p,plan,root,threading.Event());p.settings.mirror_host=True;b=build(p,plan,root,threading.Event())
   self.assertNotEqual(a['host'][0]['source'],b['host'][0]['source'])
   self.assertEqual(a['layers'][0]['source'],b['layers'][0]['source'])
+ def test_no_inserts_setting_matches_export(self):
+  p,plan=self.project_plan();p.settings.insert_frequency='none'
+  scene=build(p,plan,self.root/'without-inserts',threading.Event())
+  self.assertFalse(scene['layers']);self.assertEqual(len(plan.inserts),1)
+
  def test_automatic_schedule_and_latest_request(self):
   from types import SimpleNamespace
   p,plan=self.project_plan();app=SimpleNamespace(project=p,plan=plan,cache_path=lambda:self.root)

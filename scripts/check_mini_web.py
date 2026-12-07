@@ -273,6 +273,21 @@ def check():
                 page.screenshot(path=str(ROOT/'build/gui-mini-live.jpg'),full_page=True)
                 click('#editUndo');assert app.plan.cards[0].offset_x==0
                 assert page.locator('#editVideo').get_attribute('src')==bed_src
+                # Actual source playback and ripple edit, without a new timeline MP4.
+                expect(page.locator('#liveStage')).to_be_visible()
+                page.wait_for_function("() => document.getElementById('liveAudio').readyState>=2")
+                page.evaluate("async()=>{seekTimeline(2);await document.getElementById('liveAudio').play()}")
+                page.wait_for_function("() => playhead>2.3",timeout=15000)
+                page.evaluate("document.getElementById('liveAudio').pause()")
+                cached={f.name:f.stat().st_mtime_ns for f in (root/'live-sources').glob('*.mp4')}
+                before_duration=app.plan.duration
+                page.evaluate("editAction({op:'cut',start:.3,end:.7})")
+                page.wait_for_function("() => !previewPreparing && liveScene.duration===editorState.duration")
+                assert abs(app.plan.duration-before_duration+.4)<.034
+                assert cached=={f.name:f.stat().st_mtime_ns for f in (root/'live-sources').glob('*.mp4')}
+                assert abs(page.evaluate("liveScene.host[1].source_in")-.7)<.034
+                click('#editUndo');assert abs(app.plan.duration-before_duration)<.034
+                assert not errors,errors
                 from test_folder_import import setup
                 existing=root/'existing';existing.mkdir();existing_host,_=setup(existing);shutil.copy2(original_host,existing_host)
                 click('#inputTab');page.locator('#draftChoice').select_option('');click('#inputSteps [data-step="setup"]')
