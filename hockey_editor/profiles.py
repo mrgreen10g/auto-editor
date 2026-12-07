@@ -36,6 +36,8 @@ def apply_profile(project,profile):
     was_short=project.profile.endswith('_shorts')
     if profile.endswith('_shorts'):
         project.settings.width,project.settings.height=1080,1920
+        if profile.startswith('uz_') and not (was_short and previous_profile.startswith('uz_')):
+            project.settings.subtitles=True
         project.settings.wobble=False;project.settings.insert_frequency='high'
         project.full_video=True;project.whole_episode=True
     elif was_short:

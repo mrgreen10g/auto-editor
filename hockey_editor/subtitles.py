@@ -1,9 +1,17 @@
-"""Optional RU Shorts caption layer. Word timings are relative to each Line."""
+"""Shared Russian and Uzbek Shorts caption layer. Word timings are relative to each Line."""
 import math,re
 from pathlib import Path
 from PIL import Image,ImageDraw
 from .graphics import font
 from .timeline import map_time
+
+
+def supported(profile):
+    return profile.startswith(('ru_', 'uz_')) and profile.endswith('_shorts')
+
+
+def enabled(project):
+    return supported(project.profile) and project.settings.subtitles
 
 
 def cut_words(original,line,source_start,keep):

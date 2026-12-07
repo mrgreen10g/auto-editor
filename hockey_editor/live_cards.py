@@ -18,7 +18,8 @@ def base_key(plan,project=None):
     for key in ('review_items','edit_baseline','input_key','warnings','lines'):data.pop(key,None)
     for c in data['cards']:
         for key in ('review_id','review_reason','forecast_id','line'):c.pop(key,None)
-    if project and project.profile.startswith('ru_') and project.profile.endswith('_shorts') and project.settings.subtitles:
+    from .subtitles import enabled as subtitles_enabled
+    if project and subtitles_enabled(project):
         data['subtitles']=[dict(text=l.text,recognized=l.recognized,start=l.start,end=l.end,words=l.words) for l in plan.lines]
     data['layout_version']='combat-night-portrait-v4'
     if project:data['host_framing']=project.host_framing

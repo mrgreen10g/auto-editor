@@ -351,7 +351,7 @@ class App(EpisodeMixin,MatchMixin):
                            ('wobble', 'Лёгкое покачивание плашек'),
                            ('cut_pauses', 'Сокращать паузы и повторные неудачные дубли'),
                            ('color', 'Лёгкая цветокоррекция'),
-                           ('subtitles', 'Субтитры · РУ Shorts (экспериментально)')]:
+                           ('subtitles', 'Субтитры · РУ и УЗ шортсы')]:
             var = tk.BooleanVar(value=key not in ('subtitles','mirror_host'))
             self.effect_vars[key] = var
             widget = ttk.Checkbutton(look, text=label, variable=var)

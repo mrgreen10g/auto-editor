@@ -323,7 +323,8 @@ class Engine:
                 enabled+=''.join(f'*not(between(t,{c.start:.6f},{c.end+tail:.6f}))' for c,tail,_,_ in game_transitions(plan))
             nv=f'panel{i}';fl.append(f"[{v}][card{i}]overlay=x='{xpos}':y='{ypos}':eof_action=pass:repeatlast=0:enable='{enabled}'[{nv}]");v=nv
         width,height=((360,640) if shorts else (640,360)) if draft else (s.width,s.height)
-        if p.profile.startswith('ru_') and p.profile.endswith('_shorts') and s.subtitles:
+        from .subtitles import enabled as subtitles_enabled
+        if subtitles_enabled(p):
             from .subtitles import write_ass,filter_path
             ass=self.cache/'speech-subtitles.ass'
             if write_ass(plan,ass):

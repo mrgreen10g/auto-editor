@@ -58,8 +58,12 @@ class SubtitleTests(unittest.TestCase):
             words=[dict(word=w,start=i*.5,end=(i+1)*.5) for i,w in enumerate('Жду победу в матче'.split())]
             plan=Plan(0,2,[(0,2)],[Line('Жду победу в матче',0,2,words=words)],[],[],[],2,0)
             engine=Engine(p,0,d/'cache',threading.Event())
-            for on in (True,False):
-                p.settings.subtitles=on;target=d/f'output-{on}.mp4';engine.render(plan,target,draft=True)
+            for profile,actor,on in [('ru_hockey_shorts','egor',True),('ru_hockey_shorts','egor',False),('uz_football_shorts','sardor',True),('uz_combat_shorts','said',True),('uz_football_shorts','said',False)]:
+                p.profile=profile;p.presenter=actor;p.blocks[0].language='uz' if profile.startswith('uz_') else 'ru'
+                if profile.startswith('uz_'):
+                    plan.lines[0].text='O‘z maydonida g‘alaba qozondi'
+                    plan.lines[0].words=[dict(word=w,start=i*.5,end=(i+1)*.5) for i,w in enumerate(plan.lines[0].text.split())]
+                p.settings.subtitles=on;target=d/f'output-{profile}-{actor}-{on}.mp4';engine.render(plan,target,draft=True)
                 self.assertEqual((probe(target)['width'],probe(target)['height']),(360,640))
                 image=d/f'frame-{on}.png';run(['-y','-ss',.7,'-i',target,'-frames:v',1,image])
                 with Image.open(image) as im:
