@@ -281,13 +281,14 @@ def check():
                 page.evaluate("document.getElementById('liveAudio').pause()")
                 cached={f.name:f.stat().st_mtime_ns for f in (root/'live-sources').glob('*.mp4')}
                 before_duration=app.plan.duration
+                before_cuts=list(app.plan.video_cuts)
                 click('#razorTool')
                 def click_host(t):
                     page.locator('#timelineScroll').scroll_into_view_if_needed()
                     point=page.evaluate("t=>({x:8+t*timelineScale,y:timelineHits.find(h=>h.row.kind==='host').y+28})",t)
                     page.locator('#montageTimeline').click(position=point)
-                click_host(.3);page.wait_for_function("()=>editorState.video_cuts.length===1&&!editorMutating")
-                click_host(.7);page.wait_for_function("()=>editorState.video_cuts.length===2&&!editorMutating")
+                click_host(.3);page.wait_for_function("n=>editorState.video_cuts.length===n&&!editorMutating",arg=len(before_cuts)+1)
+                click_host(.7);page.wait_for_function("n=>editorState.video_cuts.length===n&&!editorMutating",arg=len(before_cuts)+2)
                 click('#cursorTool');click_host(.5)
                 assert page.evaluate('editingItem.id')=='host:1'
                 click('#timelineDelete')
@@ -296,7 +297,7 @@ def check():
                 assert cached=={f.name:f.stat().st_mtime_ns for f in (root/'live-sources').glob('*.mp4')}
                 assert abs(page.evaluate("liveScene.host[1].source_in")-.7)<.034
                 click('#editUndo');assert abs(app.plan.duration-before_duration)<.034
-                click('#editUndo');click('#editUndo');assert not app.plan.video_cuts
+                click('#editUndo');click('#editUndo');assert app.plan.video_cuts==before_cuts
                 assert not errors,errors
                 from test_folder_import import setup
                 existing=root/'existing';existing.mkdir();existing_host,_=setup(existing);shutil.copy2(original_host,existing_host)
