@@ -69,6 +69,12 @@ class TimelineEditor:
         actions=ttk.Frame(left);actions.pack(fill='x',pady=(0,4))
         ttk.Button(actions,text='✂ Вырезать участок',command=self.cut_selection).pack(side='left',padx=3)
         ttk.Button(actions,text='Разделить вставку',command=self.split_insert).pack(side='left')
+        # Reserve controls before allocating the resizable video surface.
+        for control in (self.screen,playbar,cuts,actions):control.pack_forget()
+        actions.pack(side='bottom',fill='x',pady=(0,4))
+        cuts.pack(side='bottom',fill='x',pady=4)
+        playbar.pack(side='bottom',fill='x')
+        self.screen.pack(fill='both',expand=True)
 
         inspector_shell=ttk.Frame(upper,padding=(14,0,0,0),width=260)
         inspector_shell.pack(side='right',fill='y');inspector_shell.pack_propagate(False)
