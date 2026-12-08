@@ -273,6 +273,8 @@ def check():
             while editor.preparing and time.monotonic()<deadline:root.update();time.sleep(.03)
             assert editor.preview_current,editor.status.get()
 
+        assert editor.canvas.winfo_height()>=230
+        assert editor.canvas.winfo_rooty()+editor.canvas.winfo_height()<editor.window.winfo_rooty()+editor.window.winfo_height()-25
         for widget in (editor.apply_button,editor.replace_button):
             assert widget.winfo_ismapped()
             assert widget.winfo_rooty()+widget.winfo_height()<=editor.canvas.winfo_rooty()

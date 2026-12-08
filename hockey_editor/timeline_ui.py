@@ -32,7 +32,8 @@ class TimelineEditor:
         w.protocol('WM_DELETE_WINDOW',self.close)
         self.status=tk.StringVar(value='Выберите элемент. Перетаскивайте середину для сдвига, края — для обрезки.')
         ttk.Style(w).configure('Timeline.TButton',padding=(6,4),font=('Segoe UI',9,'bold'))
-        top=ttk.Frame(w,padding=10);top.pack(fill='x')
+        w.columnconfigure(0,weight=1);w.rowconfigure(1,weight=1,minsize=110)
+        top=ttk.Frame(w,padding=10);top.grid(row=0,column=0,sticky='ew')
         self.buttons=[]
         def button(parent,text,command):
             b=ttk.Button(parent,text=text,command=command,style='Timeline.TButton');b.pack(side='left',padx=3);self.buttons.append(b);return b
@@ -42,7 +43,7 @@ class TimelineEditor:
         button(top,'Проверка речи',self.review_speech)
         self.build_button=button(top,'Повторить подготовку',self.build_preview)
 
-        upper=ttk.Frame(w,padding=(12,0));upper.pack(fill='both',expand=True)
+        upper=ttk.Frame(w,padding=(12,0));upper.grid(row=1,column=0,sticky='nsew')
         left=ttk.Frame(upper);left.pack(side='left',fill='both',expand=True)
         self.screen=ttk.Label(left,text='Здесь появится видео со звуком, переходами и плашками.\nИсходники готовятся автоматически.',anchor='center')
         self.screen.pack(fill='both',expand=True)
@@ -105,12 +106,12 @@ class TimelineEditor:
         ttk.Button(stacking,text='Плашка ниже',command=lambda:self.move_layer(-1),style='Timeline.TButton').pack(side='left')
         ttk.Label(inspector,text='Речь остаётся синхронной. Изменяются игровые вставки и плашки. Правки сохраняются в проекте.',wraplength=240,style='Muted.TLabel').pack(anchor='w',pady=10)
         if self.plan.sections:
-            jump=ttk.Frame(w,padding=(12,4));jump.pack(fill='x')
+            jump=ttk.Frame(w,padding=(12,4));jump.grid(row=2,column=0,sticky='ew')
             ttk.Label(jump,text='Перейти к разделу:').pack(side='left',padx=(0,8))
             self.sectionbox=ttk.Combobox(jump,state='readonly',values=[s['title'] for s in self.plan.sections],width=42)
             self.sectionbox.pack(side='left');self.sectionbox.current(0)
             self.sectionbox.bind('<<ComboboxSelected>>',lambda _:self.jump_section())
-        area=ttk.Frame(w,padding=(12,8));area.pack(fill='x')
+        area=ttk.Frame(w,padding=(12,8));area.grid(row=3,column=0,sticky='ew')
         zoom=ttk.Frame(area);zoom.pack(fill='x')
         self.tool=tk.StringVar(value='cursor')
         for value,label in [('cursor','↖ Курсор · V'),('razor','✂ Бритва · C')]:
@@ -127,7 +128,7 @@ class TimelineEditor:
         self.scale=max(7,min(24,1000/self.plan.duration));self.offset=95
         self.canvas.bind('<Control-MouseWheel>',lambda e:self.zoom(1.3 if e.delta>0 else 1/1.3,e.x))
         self.canvas.bind('<Button-1>',self.down);self.canvas.bind('<B1-Motion>',self.motion);self.canvas.bind('<ButtonRelease-1>',self.up)
-        bottom=ttk.Frame(w,padding=(12,0,12,10));bottom.pack(fill='x')
+        bottom=ttk.Frame(w,padding=(12,0,12,10));bottom.grid(row=4,column=0,sticky='ew')
         label=ttk.Label(bottom,textvariable=self.status,wraplength=720,style='Muted.TLabel');label.pack(side='left',fill='x',expand=True)
         button(bottom,'Применить к проекту',self.apply)
         self.draw();self.poll_id=w.after(80,self.poll);w.grab_set()
