@@ -20,7 +20,7 @@ async function startLive(retry=false){
  if(previewPreparing)return;
  previewPreparing=true;$('livePreview').disabled=true;
  const revision=editorState.revision,position=playhead;
- $('liveAudio').pause();
+ $('liveAudio').pause();bufferingResume=false;
  try{
  let scene;
  for(;;){scene=await api('live-scene',{revision,retry});retry=false;
@@ -38,7 +38,7 @@ async function startLive(retry=false){
  audio.hidden=false;audio.playbackRate=Number($('editSpeed').value);
  if(audio.readyState)audio.currentTime=playhead;else audio.addEventListener('loadedmetadata',()=>{audio.currentTime=playhead},{once:true});
  $('editVideo').pause();$('editVideo').hidden=true;liveCanvas.hidden=false;$('liveMove').hidden=false;
- $('liveStage').classList.add('live');$('liveStage').style.aspectRatio=scene.width+'/'+scene.height;
+ $('liveStage').classList.add('live');$('liveStage').style.aspectRatio=scene.width+'/'+scene.height;$('liveStage').style.width='min(100%, '+(48*scene.width/scene.height)+'dvh)';
  $('previewStatus').textContent='Живой монтаж · исходники используются повторно. Вырезки и вставки обновляются без сборки видео.';
  $('liveStatus').textContent='Звук задаёт общие тайминги; при загрузке кадра воспроизведение приостанавливается, чтобы сохранить синхронизацию.';
  updatePlayhead();drawLive();
@@ -57,8 +57,9 @@ function liveCardDraft(card){
 function drawLive(){
  if(!liveActive||!liveScene||$('editorPanel').hidden)return;
  const t=liveTime(),s=liveScene.settings;
- const w=liveScene.width,h=liveScene.height;liveCanvas.width=w;liveCanvas.height=h;const ctx=liveCanvas.getContext('2d');liveHits=[];drawSources(ctx,t,w,h);
- for(const row of liveScene.cards){const c=liveCardDraft(row);if(!(c.start<=t&&t<c.end))continue;
+ const w=liveScene.width,h=liveScene.height;liveCanvas.width=w;liveCanvas.height=h;const ctx=liveCanvas.getContext('2d');liveHits=[];liveAssets=[];drawSources(ctx,t,w,h);let assetCursor=0;
+ const paintAssetsBefore=index=>{while(assetCursor<liveAssets.length&&liveAssets[assetCursor].index<index){const a=liveAssets[assetCursor++];ctx.drawImage(a.canvas,0,0)}};
+ for(const row of liveScene.cards){paintAssetsBefore(row.index);const c=liveCardDraft(row);if(!(c.start<=t&&t<c.end))continue;
  if(c.title==='РАЗБОР МАТЧА'&&liveScene.games.some(([a,b])=>a<=t&&t<=b))continue;
  const art=liveImages.get(c.id);if(!art){if(livePending.size<3)fetchLiveArt(row);continue}
  const scale=Math.max(.25,Math.min(2,c.scale||1));let x=art.x+(c.offset_x||0),y=art.y+(c.offset_y||0);const iw=Math.round(art.width*scale),ih=Math.round(art.height*scale);
@@ -69,12 +70,12 @@ function drawLive(){
  ctx.save();ctx.translate(x+iw/2,y+ih/2);ctx.rotate(rotation);ctx.drawImage(art.image,-iw/2,-ih/2,iw,ih);ctx.restore();ctx.globalAlpha=1;
  liveHits.push({card:c,x,y,w:iw,h:ih});if(editingItem?.id===c.id){ctx.strokeStyle='#55e1bc';ctx.lineWidth=3;ctx.strokeRect(x,y,iw,ih)}
  }
- drawCaption(ctx,t);
+ paintAssetsBefore(Infinity);drawCaption(ctx,t);
  // Fetch imminent artwork before its first frame, without an unbounded queue.
  for(const c of liveScene.cards){if(c.end>t&&c.start<t+3&&!liveImages.has(c.id)&&!livePending.has(c.id)&&livePending.size<3)fetchLiveArt(c);}
 }
 function liveTick(){if(liveActive&&$('editorPanel').hidden){bufferingResume=false;$('liveAudio').pause()}if(liveActive&&!$('editorPanel').hidden){
- const audio=$('liveAudio');if(!audio.paused){playhead=Math.min(liveScene.duration,audio.currentTime);updatePlayhead()}
+ const audio=$('liveAudio');if(previewPreparing||editorMutating){bufferingResume=false;audio.pause()}if(!audio.paused){playhead=Math.min(liveScene.duration,audio.currentTime);updatePlayhead()}
  drawLive();
  }requestAnimationFrame(liveTick)}requestAnimationFrame(liveTick);
 for(const id of ['cardX','cardY','cardScale','editStart','editEnd'])$(id).addEventListener('input',drawLive);
@@ -85,7 +86,7 @@ liveCanvas.onpointermove=e=>{if(!liveDrag||liveDrag.pointer!==e.pointerId)return
 liveCanvas.onpointerup=()=>{liveDrag=null};liveCanvas.onpointercancel=()=>{liveDrag=null};
 
 // Audio is the master clock. Source videos are reusable, muted decoders.
-const sourcePlayers=new Map();let bufferingResume=false;
+const sourcePlayers=new Map();let bufferingResume=false,liveAssets=[];
 function clearSourcePlayers(){for(const p of sourcePlayers.values()){p.video.pause();p.video.removeAttribute('src');p.video.load()}sourcePlayers.clear();bufferingResume=false;}
 function liveTime(){return $('liveAudio').readyState?$('liveAudio').currentTime:playhead;}
 function seekLive(t){bufferingResume=false;const audio=$('liveAudio');audio.pause();playhead=frameTime(Math.max(0,Math.min(editorState.duration-1/30,t)));if(audio.readyState)audio.currentTime=playhead;updatePlayhead();drawLive();}
@@ -123,14 +124,16 @@ function drawSources(ctx,t,w,h){
   active.slice(1).forEach((row,i)=>{const src=liveScene.sources[row.source],v=frames[i+1],game=row.kind==='game',short=h>w,sub=row.title==='ПОДПИСКА',s=liveScene.settings;
    const a=row.group_start,b=row.group_end,elapsed=t-a,edge=Math.min(game?(short?.35:.20):(short?.35:.25),(b-a)/(game?4:3));
    const animate=game||short?s.transitions:s.animate_cards;
+   const output=ctx;if(!game){const player=sourcePlayers.get(decoderKey(row)),layer=player.layer||(player.layer=document.createElement('canvas'));if(layer.width!==w||layer.height!==h){layer.width=w;layer.height=h;}ctx=layer.getContext('2d');ctx.clearRect(0,0,w,h);liveAssets.push({index:row.index,canvas:layer});}
    ctx.save();ctx.globalAlpha=animate&&!sub?Math.max(0,Math.min(1,row.fade_in?(t-a)/edge:1,row.fade_out?(b-t)/edge:1)):1;
    let x=src.x,y=src.y,rotation=0;
    if(!game&&!short&&!sub){if(s.wobble){rotation=.00349*Math.sin(2*Math.PI*elapsed/4+row.index);x+=3*Math.sin(2*Math.PI*elapsed/3.7+row.index);y+=2*Math.sin(2*Math.PI*elapsed/4.3+row.index)}if(animate)y+=16*Math.max(0,1-elapsed/edge)**2+16*Math.max(0,1-(b-t)/edge)**2;}
    ctx.translate(x+src.width/2,y+src.height/2);ctx.rotate(rotation);
    if(src.alpha){const p=sourcePlayers.get(decoderKey(row));if(!p.canvas)p.canvas=document.createElement('canvas');const c=p.canvas;c.width=v.videoWidth;c.height=v.videoHeight;const d=c.getContext('2d',{willReadFrequently:true});d.drawImage(v,0,0);const half=c.width/2,pixels=d.getImageData(0,0,half,c.height),mask=d.getImageData(half,0,half,c.height);for(let n=3;n<pixels.data.length;n+=4)pixels.data[n]=mask.data[n-3];d.putImageData(pixels,0,0);ctx.drawImage(c,0,0,half,c.height,-src.width/2,-src.height/2,src.width,src.height);
    }else ctx.drawImage(v,-src.width/2,-src.height/2,src.width,src.height);
-   ctx.restore();
+   ctx.restore();ctx=output;
   });
+  liveAssets.sort((a,b)=>a.index-b.index);
  }
  // Preload the following ranges; keep the decoder count bounded on phones.
  const wanted=new Set(active.map(decoderKey));for(const r of [...liveScene.host,...liveScene.layers])if(r.start>t&&r.start<t+2){wanted.add(decoderKey(r));sourcePlayer(r)}
@@ -139,8 +142,11 @@ function drawSources(ctx,t,w,h){
 function drawCaption(ctx,t){const e=liveScene.captions.find(e=>e.start<=t&&t<e.end);if(!e)return;ctx.save();ctx.font='bold 44px Arial';const width=ctx.measureText(e.text).width,size=Math.min(44,Math.max(16,Math.floor(44*576/Math.max(1,width))));ctx.font='bold '+size+'px Arial';let x=340-ctx.measureText(e.text).width/2;ctx.textBaseline='middle';ctx.lineWidth=6;ctx.strokeStyle='#201914';ctx.lineJoin='round';for(let i=0;i<e.words.length;i++){const word=e.words[i];ctx.strokeText(word,x,1180);ctx.fillStyle=i===e.active?'#ffc65b':'white';ctx.fillText(word,x,1180);x+=ctx.measureText(word+' ').width}ctx.restore();}
 $('liveAudio').addEventListener('pause',()=>{for(const p of sourcePlayers.values())p.video.pause()});
 $('liveAudio').addEventListener('seeking',()=>{playhead=$('liveAudio').currentTime;updatePlayhead()});
-document.addEventListener('keydown',e=>{if($('editorPanel').hidden||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable)return;let handled=true;
+document.addEventListener('keydown',e=>{if($('editorPanel').hidden||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable||e.ctrlKey||e.metaKey||e.altKey)return;let handled=true;
  if(e.code==='Space'){const a=$('liveAudio');if(liveActive){bufferingResume=false;a.paused?a.play().catch(errorNotice):a.pause()}}
+ else if(e.code==='KeyC')setMontageTool('razor');
+ else if(e.code==='KeyV')setMontageTool('cursor');
+ else if(e.code==='Delete'&&editingItem)$('timelineDelete').click();
  else if(e.code==='KeyI'){$('rangeStart').value=timeText(playhead);drawTimeline()}
  else if(e.code==='KeyO'){$('rangeEnd').value=timeText(playhead);drawTimeline()}
  else if(e.code==='ArrowLeft'||e.code==='ArrowRight')seekTimeline(playhead+(e.code==='ArrowLeft'?-1:1)*(e.shiftKey?1:1/30));

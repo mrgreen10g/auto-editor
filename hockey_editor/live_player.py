@@ -47,7 +47,7 @@ def zoom_at(scene,t):
         elif c<=t<=d:amount+=(1+math.cos(math.pi*(t-c)/max(.001,d-c)))/2
     return 1+(scene['settings']['zoom_max']-1)*amount
 
-def compose(scene,t,frames):
+def compose(scene,t,frames,defer_assets=False):
     size=scene['width']//2,scene['height']//2;s=scene['settings']
     host=next((r for r in scene['host'] if r['start']<=t<r['end']),scene['host'][-1])
     result=frames.get(scene['sources'][host['source']],host['source_in']+t-host['start']).resize(size)
@@ -57,6 +57,7 @@ def compose(scene,t,frames):
         result=result.crop((dx,dy,w-dx,h-dy)).resize(size,Image.Resampling.BILINEAR)
     amount=pulse(t,scene['panels'],s['transitions'])
     if amount:result.alpha_composite(result.copy(),(0,round(65*amount/2)))
+    assets={}
     for row in scene['layers']:
         if not row['start']<=t<row['end']:continue
         source=scene['sources'][row['source']]
@@ -73,8 +74,10 @@ def compose(scene,t,frames):
                 image=image.rotate(-.2*math.sin(2*math.pi*elapsed/4+i),resample=Image.Resampling.BICUBIC)
                 x+=1.5*math.sin(2*math.pi*elapsed/3.7+i);y+=math.sin(2*math.pi*elapsed/4.3+i)
             if animate:y+=8*max(0,1-elapsed/edge)**2+8*max(0,1-(b-t)/edge)**2
-        result.alpha_composite(image,(round(x),round(y)))
-    return result.convert('RGB')
+        if defer_assets and row['kind']=='asset':assets[row['index']]=(image,round(x),round(y))
+        else:result.alpha_composite(image,(round(x),round(y)))
+    result=result.convert('RGB');result.info['asset_layers']=assets
+    return result
 
 def captions(image,t,events):
     from .graphics import font
@@ -127,7 +130,7 @@ class LivePlayer(PreviewPlayer):
                     if play and self.started is not None:n=max(n,int((time.monotonic()-self.started)*15*speed))
                     t=position+n/15
                     if t>=scene['duration']:break
-                    image=compose(scene,t,reader);image.info['timeline_time']=t
+                    image=compose(scene,t,reader,defer_assets=True);image.info['timeline_time']=t
                     put(('frame',image,segment));n+=1
                     if not play:break
                 put(('end',None,None))

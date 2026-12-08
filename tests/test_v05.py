@@ -66,7 +66,9 @@ class V05Tests(unittest.TestCase):
             loaded.blocks[2].script+=' Изменение'
             self.assertIsNone(saved_episode(loaded));self.assertIsNotNone(saved_plan(loaded,1))
             self.assertIsNone(saved_plan(loaded,2))
-            invalid=copy.deepcopy(merged);invalid.inserts[0].end=8
+            crossing=copy.deepcopy(merged);crossing.inserts[0].end=8
+            validate_plan(crossing)  # Overlay may cross a section boundary.
+            invalid=copy.deepcopy(merged);invalid.inserts[0].source_in=-1
             with self.assertRaises(ValueError):validate_plan(invalid)
 
     def test_old_project_keeps_manual_edits(self):

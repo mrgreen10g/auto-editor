@@ -33,7 +33,10 @@ class Engine:
             from .ru_speech import prepare
             found=prepare(self.project,self.project.blocks,self.cache,self.cancel,self.log)
             speech=found[self.project.blocks[self.index].uid]
-        try:return self._analyze(source_floor,speech)
+        try:
+            result=self._analyze(source_floor,speech)
+            from .telegram_cues import ensure
+            return ensure(result,self.project)
         except BoundaryReviewRequired:raise
         except AlignmentError:
             if not recover or not getattr(self,'recover_speech',True) or speech is not None:raise

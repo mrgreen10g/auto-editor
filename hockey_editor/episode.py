@@ -119,7 +119,7 @@ def combine(project,plans):
     if len(plans)!=len(project.blocks):raise ValueError('Не все разборы подготовлены.')
     plans=[crop_padding_at_next_speech(p,plans[i+1]) if i+1<len(plans) else copy.deepcopy(p) for i,p in enumerate(plans)]
     keep=[];lines=[];inserts=[];cards=[];warnings=[];sections=[];media=[];cursor=0;previous=0
-    review_items=[];baseline={'cards':[],'inserts':[]}
+    review_items=[];video_cuts=[];baseline={'cards':[],'inserts':[]}
     for block,original in zip(project.blocks,plans):
         p=trim_overlap(original,previous)
         if not p.lines:raise AlignmentError('В разборе нет речи: '+block.title)
@@ -139,6 +139,7 @@ def combine(project,plans):
         review_items.extend(tasks)
         for name in baseline:baseline[name].extend(base.get(name,[]))
         media.extend(p.media)
+        video_cuts.extend(frame(t+cursor) for t in p.video_cuts)
         if cursor>0 and not project.profile.endswith('_shorts'):
             title='ИТОГИ ВЫПУСКА' if block.kind=='outro' else 'СМЕНА МАТЧА'
             text=('Tanlovlarni takrorlaymiz' if block.language=='uz' else 'Повторим прогнозы') if block.kind=='outro' else block.title
@@ -146,7 +147,7 @@ def combine(project,plans):
         warnings.extend(block.title+': '+v for v in p.warnings)
         cursor=frame(cursor+p.duration)
     result=Plan(0,max(p.source_end for p in plans),keep,lines,inserts,cards,warnings,cursor,plans[0].rotation,sections,media)
-    result.review_items=review_items;result.edit_baseline=baseline
+    result.review_items=review_items;result.edit_baseline=baseline;result.video_cuts=video_cuts
     return validate_plan(result)
 
 
@@ -171,9 +172,12 @@ def store_episode(project,plan):
         def local(items,cards=False):
             result=[]
             for value in items:
-                if value.start<s['start']-.001 or value.end>s['end']+.035:continue
+                lo=max(value.start,s['start']);hi=min(value.end,s['end'])
+                if hi-lo<.15:continue
                 if cards and value.title in ('СМЕНА МАТЧА','ИТОГИ ВЫПУСКА'):continue
-                v=copy.deepcopy(value);v.start=frame(v.start-s['start']);v.end=frame(v.end-s['start'])
+                v=copy.deepcopy(value);v.start=frame(lo-s['start']);v.end=frame(hi-s['start'])
+                if not cards or v.asset:v.source_in=frame(v.source_in+lo-value.start)
+                if cards and (lo!=value.start or hi!=value.end):v.line=-1
                 if cards and v.line>=0:v.line-=s['line_start']
                 result.append(v)
             return result
@@ -181,6 +185,7 @@ def store_episode(project,plan):
         for l in lines:l.start=frame(l.start-s['start']);l.end=frame(l.end-s['start'])
         part=Plan(s['source_start'],s['source_end'],s['keep'],lines,local(plan.inserts),local(plan.cards,True),[],
                   frame(s['end']-s['start']),s['rotation'],[],slice_media(plan.media,s['start'],s['end']) if plan.media else [])
+        part.video_cuts=[frame(t-s['start']) for t in plan.video_cuts if s['start']<t<s['end']]
         part.input_key=s.get('input_key','')
         from .review import section_metadata
         section_metadata(plan,part,s)
@@ -191,6 +196,7 @@ def store_episode(project,plan):
 def prepend_disclaimer(plan,path):
     from .framing import disclaimer_plan
     head=disclaimer_plan(path);p=copy.deepcopy(plan);offset=head.duration
+    p.video_cuts=[frame(t+offset) for t in p.video_cuts]
     for item in [*p.lines,*p.inserts,*p.cards]:item.start=frame(item.start+offset);item.end=frame(item.end+offset)
     for section in p.sections:section['start']=frame(section['start']+offset);section['end']=frame(section['end']+offset)
     from .review import shifted_metadata
@@ -280,6 +286,8 @@ class EpisodeEngine(Engine):
             store_plan(runtime,i,p)
             plans.append(p);previous=p.source_end
         plan=combine(runtime,plans)
+        from .telegram_cues import ensure
+        ensure(plan,self.project)
         if self.project.full_video and self.project.assets.get('disclaimer'):plan=prepend_disclaimer(plan,self.project.assets['disclaimer'])
         from .insert_limit import apply
         apply(plan,self.project.settings.insert_frequency)

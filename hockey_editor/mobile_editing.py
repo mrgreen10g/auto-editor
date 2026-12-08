@@ -18,7 +18,7 @@ def card_type(card,title,owner,project):
 
 def cut_range(plan,a,b):
     a,b=frame(parse_time(a)),frame(parse_time(b));p=copy.deepcopy(plan)
-    if not 0<=a<b<=p.duration or b-a<.15 or p.duration-(b-a)<.15:raise RemoteError('Выберите участок внутри дорожки, оставив не менее 0,15 секунды видео.')
+    if not 0<=a<b<=p.duration or b-a<1/30-1e-6 or p.duration-(b-a)<.15:raise RemoteError('Выберите участок внутри дорожки, оставив не менее 0,15 секунды видео.')
     if any(s['end']-s['start']-max(0,min(b,s['end'])-max(a,s['start']))<.15 for s in p.sections):raise RemoteError('Нельзя вырезать весь раздел выпуска. Оставьте хотя бы 0,15 секунды или измените состав разделов.')
     delta=b-a
     def mapped(t):return frame(t if t<=a else a if t<b else t-delta)
@@ -28,6 +28,7 @@ def cut_range(plan,a,b):
         for x,y in pieces(cursor,cursor+hi-lo):keep.append((frame(lo+x-cursor),frame(lo+y-cursor)))
         cursor+=hi-lo
     p.keep=keep
+    p.video_cuts=sorted({mapped(t) for t in [*p.video_cuts,a] if 0<mapped(t)<p.duration-delta})
     if p.media:
         from .host_media import slice_media
         p.media=slice_media(p.media,0,a)+slice_media(p.media,b,p.duration)
@@ -113,7 +114,7 @@ class Editor:
         from .mobile_telegram import choices
         telegram_default,telegram_assets=choices(app.project)
         from .recording_times import suggested_times
-        return dict(boundary_suggestion=suggested_times(app.project),telegram_default=telegram_default,telegram_assets=telegram_assets,logo_folder=app.project.logo_folder,logos=logos,revision=revision,locked=b.locked(),duration=p.duration if p else 0,items=sorted(rows,key=lambda r:(r['start'],r['kind'])),sections=p.sections if p else [],types=CARD_TYPES,blocks=[dict(uid=x.uid,title=x.title,script=x.script,kind=x.kind) for x in [app.project.intro,*app.project.blocks,app.project.outro]],settings=asdict(app.project.settings),music=app.project.music,recording_times=app.project.recording_times,matches=[dict(id=m.id,title=m.title,score_box=m.score_box) for m in app.project.matches],history=[dict(label=x['label'],time=x['time']) for x in reversed(h['undo'])],undo=bool(h['undo'] and h['undo'][-1]['fingerprint']==stamp),redo=bool(h['redo'] and h['redo'][-1]['fingerprint']==stamp))
+        return dict(boundary_suggestion=suggested_times(app.project),telegram_default=telegram_default,telegram_assets=telegram_assets,logo_folder=app.project.logo_folder,logos=logos,revision=revision,locked=b.locked(),duration=p.duration if p else 0,video_cuts=p.video_cuts if p else [],items=sorted(rows,key=lambda r:(r['start'],r['kind'])),sections=p.sections if p else [],types=CARD_TYPES,blocks=[dict(uid=x.uid,title=x.title,script=x.script,kind=x.kind) for x in [app.project.intro,*app.project.blocks,app.project.outro]],settings=asdict(app.project.settings),music=app.project.music,recording_times=app.project.recording_times,matches=[dict(id=m.id,title=m.title,score_box=m.score_box) for m in app.project.matches],history=[dict(label=x['label'],time=x['time']) for x in reversed(h['undo'])],undo=bool(h['undo'] and h['undo'][-1]['fingerprint']==stamp),redo=bool(h['redo'] and h['redo'][-1]['fingerprint']==stamp))
     def apply(self,data):
         b=self.bridge;app=self.app;b.check_revision(data)
         if b.locked() or b.media_busy:raise RemoteError('Дождитесь завершения обработки/предпросмотра и закройте окно правок на ПК.',409)
@@ -162,7 +163,13 @@ class Editor:
             else:
                 if not app.plan:raise RemoteError('Сначала определите тайминги.')
                 p=copy.deepcopy(app.plan)
-                if op=='cut':p=cut_range(p,data.get('start'),data.get('end'));label='Вырезан участок речи'
+                if op=='razor':
+                    from .timeline_tools import split
+                    p=split(p,str(data['kind']),int(data['index']),parse_time(data['time']));label='Разрез бритвой'
+                elif op=='layer':
+                    from .timeline_tools import reorder
+                    p,_=reorder(p,int(str(data['id']).split(':')[1]),1 if data.get('direction')=='up' else -1);label='Порядок плашек'
+                elif op=='cut':p=cut_range(p,data.get('start'),data.get('end'));label='Вырезан участок речи'
                 elif op=='add-insert':
                     source=next((m for m in app.project.matches if m.id==data.get('source')),None)
                     if not source:raise RemoteError('Выберите запись из проекта.')

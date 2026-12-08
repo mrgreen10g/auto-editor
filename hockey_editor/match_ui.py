@@ -20,7 +20,9 @@ class SourceDialog(simpledialog.Dialog):
         super().__init__(parent, 'Запись бойца' if source.sport=='combat' else 'Какая встреча в этой записи?')
 
     def body(self, parent):
-        ttk.Label(parent, text=Path(self.source.path).name, wraplength=440).grid(row=0, column=0, columnspan=2, pady=10)
+        self.filename=ttk.Entry(parent,width=62)
+        self.filename.insert(0,Path(self.source.path).name);self.filename.configure(state='readonly')
+        self.filename.grid(row=0,column=0,columnspan=2,padx=8,pady=10,sticky='ew')
         if self.source.sport=='combat':
             ttk.Label(parent,text='Чьи архивные бои находятся в этом файле?').grid(row=1,column=0,columnspan=2,pady=6)
             self.fighter=ttk.Combobox(parent,values=list(self.fighters),state='readonly',width=45)

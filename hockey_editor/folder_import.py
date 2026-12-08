@@ -22,6 +22,11 @@ def root_files(folder):
     return ([p for p in files if p.suffix.lower() in {'.mov','.mp4'}],
             [p for p in files if p.suffix.lower() in {'.txt','.docx'} and not p.name.startswith('~$')])
 
+def numbered_parts(files):
+    rows=[(int(p.stem),p) for p in files if re.fullmatch(r'[0-9]+',p.stem) and int(p.stem)>0]
+    if len(rows)<2 or len({n for n,_ in rows})!=len(rows):return []
+    return [p for _,p in sorted(rows)]
+
 def microphone_files(folder,host=None):
     root=Path(folder).resolve()
     extensions=VIDEO|{'.mp3','.wav','.m4a','.aac','.flac'}

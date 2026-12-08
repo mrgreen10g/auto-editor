@@ -22,8 +22,10 @@ def media_rows(project, plan):
 def request_key(project, plan):
     paths={m['path'] for m in media_rows(project,plan)} | {v.path for v in plan.inserts} | {c.asset for c in plan.cards if c.asset}
     paths.update(p for p in [project.music,*project.team_logos.values()] if p)
+    data=plan.to_dict()
+    for key in ('video_cuts','warnings','review_items','edit_baseline','input_key'):data.pop(key,None)
     return digest([VERSION,project.profile,asdict(project.settings),project.host_framing,
-                   plan.to_dict(),[identity(p) for p in sorted(paths)]])
+                   data,[identity(p) for p in sorted(paths)]])
 
 def proxy_spec(project, row, kind, chunk, cache, cancel):
     path=row['path'];info=probe(path);short=project.profile.endswith('_shorts')
@@ -103,13 +105,15 @@ def build(project, plan, root, cancel, log=lambda _:None):
     from .insert_limit import apply
     plan=apply(copy.deepcopy(plan),project.settings.insert_frequency)
     root=Path(root);root.mkdir(parents=True,exist_ok=True)
-    sources={};specs={};host=[];layers=[];cursor=0
+    sources={};specs={};descriptors={};host=[];layers=[];cursor=0
     def spans(row,kind,a,b,dest):
         out=[]
         if kind=='asset':chunks=[0]
         else:chunks=range(int(a//CHUNK),int(max(a,b-1e-7)//CHUNK)+1)
         for chunk in chunks:
-            spec=proxy_spec(project,row,kind,chunk,root,cancel);specs[spec['id']]=spec
+            descriptor=(row['path'],row.get('rotation',0),row.get('original'),row.get('title'),kind,chunk)
+            if descriptor not in descriptors:descriptors[descriptor]=proxy_spec(project,row,kind,chunk,root,cancel)
+            spec=descriptors[descriptor];specs[spec['id']]=spec
             lo=max(a,spec['start']);hi=min(b,spec['start']+spec['length'])
             if hi>lo:out.append(dict(source=spec['id'],start=dest+lo-a,end=dest+hi-a,source_in=lo-spec['start'],kind=kind))
         return out
@@ -163,7 +167,8 @@ def prepare_audio(project,plan,scene,root,cancel):
     from .voice_safety import voice_filters,measured_gain
     from .music_level import bed_filter
     s=project.settings;fx=create(plan,s,root)
-    key=digest([scene['host'],identity(project.music),asdict(s),identity(fx) if fx else None])
+    audio_settings={k:getattr(s,k) for k in ('denoise','noise_reduction','music_volume','music_db')}
+    key=digest(['mix-v2',scene['host'],identity(project.music),audio_settings,identity(fx) if fx else None])
     target=root/(key+'.m4a');wav=root/(key+'-mix.wav')
     if target.is_file() and wav.is_file():return audio_result(key,target,wav)
     joined=root/(key+'-joined.wav');temp=root/(key+'.partial.m4a');temp_wav=root/(key+'-mix.partial.wav')
@@ -247,3 +252,27 @@ def schedule(app):
     if not app.plan:return None
     try:return service(app).request(app.project,app.plan)
     except (OSError,ValueError):return None # Source errors remain visible when opening the editor.
+
+# A bounded lock pool prevents the analysis warm-up and final plan from encoding
+# the same immutable source concurrently (including their .partial files).
+_PROXY_LOCKS=[threading.Lock() for _ in range(32)]
+_prepare_proxy_unlocked=prepare_proxy
+
+def prepare_proxy(spec,root,cancel):
+    with _PROXY_LOCKS[int(spec['id'][:8],16)%len(_PROXY_LOCKS)]:
+        if cancel.is_set():raise Cancelled()
+        return _prepare_proxy_unlocked(spec,root,cancel)
+
+def warm_sources(project,root,cancel,stop,log=lambda _:None):
+    """Prepare camera proxies while ASR runs; microphones wait for synchronization."""
+    if project.microphones:return
+    root=Path(root);root.mkdir(parents=True,exist_ok=True)
+    from .orientation import detect_rotation
+    for path in project.host_paths():
+        if cancel.is_set() or stop.is_set():return
+        rotation=detect_rotation(path,root,cancel,log) if project.settings.auto_rotate else project.settings.rotate
+        row=dict(path=path,rotation=rotation,original=path)
+        duration=probe(path)['duration']
+        for chunk in range(math.ceil(duration/CHUNK)):
+            if cancel.is_set() or stop.is_set():return
+            prepare_proxy(proxy_spec(project,row,'host',chunk,root,cancel),root,cancel)

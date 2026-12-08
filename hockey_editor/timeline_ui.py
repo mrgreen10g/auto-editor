@@ -37,7 +37,7 @@ class TimelineEditor:
         def button(parent,text,command):
             b=ttk.Button(parent,text=text,command=command,style='Timeline.TButton');b.pack(side='left',padx=3);self.buttons.append(b);return b
         button(top,'↶ Отменить',self.undo);button(top,'↷ Повторить',self.redo)
-        button(top,'+ Игра',lambda:self.pick_clip(True));button(top,'+ Плашка',self.add_card)
+        button(top,'+ Игра',lambda:self.pick_clip(True));button(top,'+ Плашка',self.add_card);button(top,'+ Telegram',self.add_telegram)
         button(top,'Удалить',self.delete)
         button(top,'Проверка речи',self.review_speech)
         self.build_button=button(top,'Повторить подготовку',self.build_preview)
@@ -100,6 +100,9 @@ class TimelineEditor:
         self.apply_button=ttk.Button(inspector_actions,text='Применить правку',command=self.edit);self.apply_button.pack(fill='x',pady=(0,4));self.buttons.append(self.apply_button)
         self.replace_button=ttk.Button(inspector_actions,text='Заменить игровой момент',command=self.pick_clip)
         self.replace_button.pack(fill='x');self.buttons.append(self.replace_button)
+        stacking=ttk.Frame(inspector_actions);stacking.pack(fill='x',pady=4)
+        ttk.Button(stacking,text='Плашка выше',command=lambda:self.move_layer(1),style='Timeline.TButton').pack(side='left')
+        ttk.Button(stacking,text='Плашка ниже',command=lambda:self.move_layer(-1),style='Timeline.TButton').pack(side='left')
         ttk.Label(inspector,text='Речь остаётся синхронной. Изменяются игровые вставки и плашки. Правки сохраняются в проекте.',wraplength=240,style='Muted.TLabel').pack(anchor='w',pady=10)
         if self.plan.sections:
             jump=ttk.Frame(w,padding=(12,4));jump.pack(fill='x')
@@ -109,13 +112,18 @@ class TimelineEditor:
             self.sectionbox.bind('<<ComboboxSelected>>',lambda _:self.jump_section())
         area=ttk.Frame(w,padding=(12,8));area.pack(fill='x')
         zoom=ttk.Frame(area);zoom.pack(fill='x')
-        ttk.Label(zoom,text='Масштаб дорожки · Ctrl + колесо').pack(side='left')
+        self.tool=tk.StringVar(value='cursor')
+        for value,label in [('cursor','↖ Курсор · V'),('razor','✂ Бритва · C')]:
+            ttk.Radiobutton(zoom,text=label,variable=self.tool,value=value,command=lambda:self.canvas.configure(cursor='crosshair' if self.tool.get()=='razor' else '')).pack(side='left',padx=4)
+        ttk.Label(zoom,text='Масштаб').pack(side='left')
         ttk.Button(zoom,text='−',command=lambda:self.zoom(.5)).pack(side='left',padx=5)
         ttk.Button(zoom,text='+',command=lambda:self.zoom(2)).pack(side='left')
         ttk.Button(zoom,text='Весь выпуск',command=self.fit_timeline).pack(side='left',padx=5)
-        self.canvas=tk.Canvas(area,height=155,bg='#142334',highlightthickness=0)
+        self.canvas=tk.Canvas(area,height=235,bg='#142334',highlightthickness=0)
+        vertical=ttk.Scrollbar(area,orient='vertical',command=self.canvas.yview);vertical.pack(side='right',fill='y')
+        self.canvas.configure(yscrollcommand=vertical.set)
         self.canvas.pack(fill='x')
-        bar=ttk.Scrollbar(area,orient='horizontal',command=self.canvas.xview);bar.pack(fill='x');self.canvas.configure(xscrollcommand=bar.set)
+        bar=ttk.Scrollbar(area,orient='horizontal',command=lambda *args:(self.canvas.xview(*args),self.draw()));bar.pack(fill='x');self.canvas.configure(xscrollcommand=bar.set)
         self.scale=max(7,min(24,1000/self.plan.duration));self.offset=95
         self.canvas.bind('<Control-MouseWheel>',lambda e:self.zoom(1.3 if e.delta>0 else 1/1.3,e.x))
         self.canvas.bind('<Button-1>',self.down);self.canvas.bind('<B1-Motion>',self.motion);self.canvas.bind('<ButtonRelease-1>',self.up)
@@ -132,49 +140,49 @@ class TimelineEditor:
     def plan(self):return self.history.plan
 
     def draw(self,plan=None):
+        from .timeline_tools import speech_clips,card_lanes
         plan=plan or self.plan;c=self.canvas;c.delete('all')
-        width=self.offset+plan.duration*self.scale+25;c.configure(scrollregion=(0,0,width,155))
+        lanes=card_lanes(plan);count=max(lanes,default=0)+1
+        game_y=30+count*40;host_y=game_y+44;height=host_y+76
+        width=self.offset+plan.duration*self.scale+25;c.configure(scrollregion=(0,0,width,height))
         step=next((v for v in (1,2,5,10,30,60,120,300,600) if v*self.scale>=55),600)
         for t in range(0,int(plan.duration)+1,step):
-            x=self.offset+t*self.scale;c.create_line(x,22,x,152,fill='#304359')
+            x=self.offset+t*self.scale;c.create_line(x,24,x,height,fill='#304359')
             c.create_text(x,11,text=ui.timecode(t),fill='#a9bbce',font=('Segoe UI',8))
-        for y,text in ((43,'Речь'),(88,'Игра'),(132,'Плашки')):
-            c.create_text(8,y,text=text,fill='#dce7f1',anchor='w',font=('Segoe UI',10))
-        c.create_rectangle(self.offset,28,width-25,59,fill='#304c66',outline='')
-        from .live_timeline import media_rows
-        cursor=0
-        for m in media_rows(self.project,plan):
-            cursor+=m['end']-m['start'];x=self.offset+cursor*self.scale
-            c.create_line(x,28,x,59,fill='#8ab8d4')
-        try:
-            a=parse_time(self.range_start.get());b=parse_time(self.range_end.get())
-            if b>a:
-                c.create_rectangle(self.offset+a*self.scale,23,self.offset+b*self.scale,153,outline='#ffb1aa',width=2)
-        except ValueError:pass
-        scene=getattr(self.player,'scene',{})
-        peaks=scene.get('audio',{}).get('peaks',[]) if self.preview_current else []
+        for lane in range(count):c.create_text(6,45+lane*40,text=f'Плашки {count-lane}',fill='#dce7f1',anchor='w')
+        c.create_text(6,game_y+15,text='Вставки',fill='#dce7f1',anchor='w')
+        c.create_text(6,host_y+16,text='Видео + звук',fill='#dce7f1',anchor='w')
+        for i,(a,b) in enumerate(speech_clips(plan)):
+            x1=self.offset+a*self.scale;x2=self.offset+b*self.scale;tag=f'host:{i}'
+            selected=self.selected==('host',i)
+            c.create_rectangle(x1+1,host_y,x2-1,host_y+62,fill='#355873' if selected else '#263e54',outline='#fff' if selected else '#64819b',width=2 if selected else 1,tags=(tag,))
+            c.create_text(x1+6,host_y+12,text=f'Клип {i+1} · '+format_time(b-a) if x2-x1>90 else str(i+1),fill='#dce7f1',anchor='w',tags=(tag,))
+        peaks=getattr(self,'waveform',[])
         if peaks:
             stride=max(1,round(len(peaks)/max(1,plan.duration*self.scale)))
-            for i in range(0,len(peaks),stride):
-                x=self.offset+i/10*self.scale;amplitude=min(13,max(peaks[i:i+stride])*24)
-                c.create_line(x,43-amplitude,x,43+amplitude,fill='#8ab8d4')
-        if plan.sections:
-            for i,s in enumerate(plan.sections):
-                x=self.offset+s['start']*self.scale
-                c.create_line(x,23,x,152,fill='#a99de5',width=2)
-                c.create_text(x+5,43,text=f'{i+1}. '+s['title'],anchor='w',fill='#e0ebf5')
-        else:c.create_text(self.offset+8,43,text='Ведущий · голос',anchor='w',fill='#e0ebf5')
-        for name,items,y,color in (('insert',plan.inserts,68,'#238f94'),('card',plan.cards,112,'#a87835')):
+            for i in range(0,min(len(peaks),round(plan.duration*10)),stride):
+                x=self.offset+i/10*self.scale;amplitude=min(14,max(peaks[i:i+stride])*27)
+                c.create_line(x,host_y+43-amplitude,x,host_y+43+amplitude,fill='#9cc6da',tags=('wave',))
+        for section in plan.sections:
+            x=self.offset+section['start']*self.scale;c.create_line(x,24,x,height,fill='#9988c4',dash=(3,3))
+            c.create_text(x+4,host_y+70,text=section['title'],anchor='w',fill='#bfb0e2',font=('Segoe UI',8))
+        for name,items,color in [('insert',plan.inserts,'#237e86'),('card',plan.cards,'#98702f')]:
             for i,item in enumerate(items):
+                y=game_y if name=='insert' else 30+(count-1-lanes[i])*40
                 x1=self.offset+item.start*self.scale;x2=self.offset+item.end*self.scale
                 tag=f'{name}:{i}';selected=self.selected==(name,i)
-                c.create_rectangle(x1,y,x2,y+31,fill=color,outline='#fff' if selected else '',width=2,tags=(tag,))
-                text=item.label if name=='insert' else item.text
+                c.create_rectangle(x1,y,x2,y+30,fill=color,outline='#fff' if selected else '#c6a674',width=2 if selected else 1,tags=(tag,))
+                text=item.label if name=='insert' else ('TG · ' if item.asset else '')+item.text
                 room=max(0,int((x2-x1-8)/7))
                 c.create_text(x1+4,y+15,text=text.replace('\n',' ')[:room],anchor='w',fill='white',font=('Segoe UI',8),tags=(tag,))
                 if selected:
-                    for x in (x1+3,x2-3):c.create_line(x,y+5,x,y+26,fill='white',width=2,tags=(tag,))
-        x=self.offset+self.cursor*self.scale;c.create_line(x,20,x,152,fill='#fa7373',width=2,tags=('cursor',))
+                    for x in (x1+3,x2-3):c.create_line(x,y+5,x,y+25,fill='white',width=2,tags=(tag,))
+        try:
+            a=parse_time(self.range_start.get());b=parse_time(self.range_end.get())
+            if b>a:c.create_rectangle(self.offset+a*self.scale,host_y,self.offset+b*self.scale,host_y+62,outline='#ffb1aa',width=2)
+        except ValueError:pass
+        self.host_y=host_y
+        x=self.offset+self.cursor*self.scale;c.create_line(x,20,x,height,fill='#fa7373',width=2,tags=('cursor',))
 
     def zoom(self,factor,x=None):
         x=self.canvas.winfo_width()/2 if x is None else x
@@ -189,7 +197,7 @@ class TimelineEditor:
         self.draw();self.canvas.xview_moveto(0)
 
     def item(self,plan=None):
-        if self.selected is None:return None
+        if self.selected is None or self.selected[0]=='host':return None
         name,i=self.selected;items=(plan or self.plan).inserts if name=='insert' else (plan or self.plan).cards
         return items[i] if i<len(items) else None
 
@@ -204,6 +212,13 @@ class TimelineEditor:
             self.text.insert('1.0',item.label if selected[0]=='insert' else item.text)
             self.fields[2][1].configure(state='normal' if selected[0]=='insert' else 'disabled')
             if getattr(item,'context_label',''):self.status.set(item.context_label+' · только в редакторе, не в видео')
+        elif selected and selected[0]=='host':
+            from .timeline_tools import speech_clips
+            spans=speech_clips(self.plan)
+            if selected[1]<len(spans):
+                a,b=spans[selected[1]];self.kind.set(f'Основная запись · клип {selected[1]+1}')
+                self.range_start.set(format_time(a));self.range_end.set(format_time(b))
+                self.status.set('Delete — удалить выбранный клип со сдвигом дорожек. Бритва C — поставить разрез.')
         else:self.kind.set('Не выбран')
         self.draw()
 
@@ -237,11 +252,22 @@ class TimelineEditor:
 
     def down(self,event):
         if self.busy:return
-        x=self.canvas.canvasx(event.x);tags=self.canvas.gettags('current')
-        tag=next((v for v in tags if v.startswith(('insert:','card:'))),None)
-        if not tag:self.seek((x-self.offset)/self.scale);return
-        name,i=tag.split(':');self.select((name,int(i)));item=self.item()
-        lo=self.offset+item.start*self.scale;hi=self.offset+item.end*self.scale
+        from .timeline_tools import speech_clips,split
+        x=self.canvas.canvasx(event.x);y=self.canvas.canvasy(event.y);t=frame(max(0,min(self.plan.duration,(x-self.offset)/self.scale)))
+        tags=self.canvas.gettags('current');tag=next((v for v in tags if v.startswith(('insert:','card:','host:'))),None)
+        if self.host_y<=y<=self.host_y+62:
+            index=next((i for i,(a,b) in enumerate(speech_clips(self.plan)) if a<=t<b),None)
+            tag=f'host:{index}' if index is not None else None
+        if not tag:self.seek(t);return
+        name,index=tag.split(':');index=int(index)
+        if self.tool.get()=='razor':
+            try:
+                self.selected=None;self.change(split(self.plan,name,index,t));self.cursor=t;self.draw()
+            except ValueError as e:self.status.set(str(e))
+            return
+        self.select((name,index))
+        if name=='host':self.seek(t);return
+        item=self.item();lo=self.offset+item.start*self.scale;hi=self.offset+item.end*self.scale
         mode='left' if abs(x-lo)<7 else 'right' if abs(x-hi)<7 else 'move'
         self.drag=(x,mode,copy.deepcopy(self.plan))
 
@@ -284,7 +310,8 @@ class TimelineEditor:
             self.history.replace(plan)
         except Exception as error:
             self.status.set(str(error));self.draw();self.player.redraw();return False
-        self.dirty=True;self.update_preview_state()
+        self.dirty=True
+        self.update_preview_state()
         self.select(self.selected);return True
 
     def preview_card_edit(self,event=None):
@@ -321,6 +348,10 @@ class TimelineEditor:
 
     def delete(self):
         if self.busy or not self.selected:return
+        if self.selected[0]=='host':
+            from .timeline_tools import speech_clips
+            a,b=speech_clips(self.plan)[self.selected[1]]
+            self.range_start.set(format_time(a));self.range_end.set(format_time(b));self.cut_selection();return
         plan=copy.deepcopy(self.plan);name,i=self.selected
         (plan.inserts if name=='insert' else plan.cards).pop(i);self.selected=None;self.change(plan)
 
@@ -345,7 +376,9 @@ class TimelineEditor:
             a=parse_time(self.range_start.get());b=parse_time(self.range_end.get())
             plan=cut_range(self.plan,a,b)
             self.selected=None;self.cursor=min(a,plan.duration-1/30)
+            peaks=getattr(self,'waveform',[])
             if self.change(plan):
+                if not self.preview_current:self.waveform=peaks[:round(a*10)]+peaks[round(b*10):]
                 self.range_start.set(format_time(self.cursor));self.range_end.set(format_time(self.cursor));self.draw()
         except Exception as e:self.status.set(str(e))
 
@@ -363,6 +396,8 @@ class TimelineEditor:
         code=event.keycode;key=event.keysym.lower();ctrl=bool(event.state&4)
         if ctrl and (key=='z' or code==90):self.undo()
         elif ctrl and (key=='y' or code==89):self.redo()
+        elif not ctrl and (key=='c' or code==67):self.tool.set('razor');self.canvas.configure(cursor='crosshair')
+        elif not ctrl and (key=='v' or code==86):self.tool.set('cursor');self.canvas.configure(cursor='')
         elif key=='space':self.toggle_preview()
         elif key in ('left','right'):self.seek(self.cursor+(-1 if key=='left' else 1)*(1 if event.state&1 else 1/30))
         elif key=='i' or code==73:self.mark_range(self.range_start)
@@ -380,6 +415,35 @@ class TimelineEditor:
             self.change(plan)
             self.apply()
         ReviewDialog(self.window,self.project,self.plan,self.app.cache_path(),apply)
+
+    def move_layer(self,direction):
+        if not self.selected or self.selected[0]!='card':return
+        from .timeline_tools import reorder
+        plan,index=reorder(self.plan,self.selected[1],direction);self.selected=('card',index);self.change(plan)
+
+    def add_telegram(self):
+        from .mobile_telegram import choices,validate
+        from tkinter import filedialog
+        from .media import probe
+        default,files=choices(self.project)
+        w=tk.Toplevel(self.window);w.title('Telegram-вставка');w.transient(self.window);w.grab_set()
+        selected=tk.StringVar(value=default)
+        ttk.Label(w,text='Запись Telegram из постоянных материалов').pack(anchor='w',padx=12,pady=8)
+        box=ttk.Combobox(w,textvariable=selected,values=[r['path'] for r in files],width=65);box.pack(fill='x',padx=12)
+        def browse():
+            path=filedialog.askopenfilename(parent=w,title='Видео Telegram',filetypes=[('Видео','*.mp4 *.mov *.webm *.mkv')])
+            if path:selected.set(path)
+        ttk.Button(w,text='Выбрать файл…',command=browse).pack(anchor='w',padx=12,pady=6)
+        a=tk.StringVar(value=format_time(self.cursor));b=tk.StringVar(value=format_time(min(self.plan.duration,self.cursor+5)))
+        for label,var in [('Начало на дорожке',a),('Конец на дорожке',b)]:
+            ttk.Label(w,text=label).pack(anchor='w',padx=12);ttk.Entry(w,textvariable=var).pack(fill='x',padx=12,pady=4)
+        def add():
+            try:
+                card=Card(frame(parse_time(a.get())),frame(parse_time(b.get())),'ТЕЛЕГРАМ','Telegram',-1,selected.get());validate(card)
+                plan=copy.deepcopy(self.plan);plan.cards.append(card);self.selected=('card',len(plan.cards)-1)
+                if self.change(plan):w.destroy();self.window.grab_set()
+            except Exception as e:messagebox.showerror('Telegram',str(e),parent=w)
+        ttk.Button(w,text='Добавить',command=add).pack(pady=12)
 
     def add_card(self):
         if self.busy:return
@@ -448,6 +512,10 @@ class TimelineEditor:
         try:
             self.preparation=service(self.app)
             self.preview_job=self.preparation.request(self.project,self.plan,retry=True)
+            job=self.preparation.status(self.preview_job)
+            if job['status']=='ready':
+                self.preparing=False;self.preview_current=True;self.waveform=job['scene']['audio'].get('peaks',[])
+                self.player.load_scene(job['scene'],self.cursor);self.draw();return
             self.preparing=True;self.preview_current=False
             self.status.set('Предпросмотр обновляется автоматически; готовые исходники используются повторно.')
         except Exception as e:
@@ -460,7 +528,8 @@ class TimelineEditor:
             self.status.set(job.get('message','Подготовка предпросмотра…'))
             if job['status']=='ready':
                 self.preparing=False;self.preview_current=True;self.loaded_job=self.preview_job
-                self.player.load_scene(job['scene'],self.cursor)
+                self.waveform=job['scene']['audio'].get('peaks',[])
+                self.player.load_scene(job['scene'],self.cursor);self.draw()
                 self.status.set('Живой монтаж · Space: просмотр · I / O: границы · стрелки: кадр · Shift + стрелки: секунда')
             elif job['status']=='error':self.preparing=False
             elif job['status']=='superseded':self.build_preview()

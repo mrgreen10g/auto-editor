@@ -23,6 +23,7 @@ def check():
     errors = []
     root.report_callback_exception = lambda *exc: errors.append(str(exc[1]))
     app = App(root)
+    assert app.project.profile=='uz_football'
     assert len(root._app_icons)==4
     from hockey_editor import ui
     assert app.ui_style.lookup('Primary.TButton','foreground')=='#352733'
@@ -347,6 +348,17 @@ def check():
             editor.build_preview();deadline=time.monotonic()+120
             while (editor.busy or editor.preparing) and time.monotonic()<deadline:root.update();time.sleep(.03)
         assert editor.preview_current,editor.status.get()
+        from types import SimpleNamespace
+        from hockey_editor.timeline_tools import speech_clips
+        editor.fit_timeline();editor.tool.set('razor')
+        def host_click(t):
+            editor.down(SimpleNamespace(x=editor.offset+t*editor.scale-editor.canvas.canvasx(0),y=editor.host_y+25-editor.canvas.canvasy(0)))
+        host_click(5);host_click(7)
+        assert speech_clips(editor.plan)==[(0,5),(5,7),(7,12)]
+        editor.tool.set('cursor');host_click(6);assert editor.selected==('host',1)
+        editor.delete();assert editor.plan.duration==10 and editor.plan.video_cuts==[5]
+        editor.undo();editor.undo();editor.undo();wait_preview()
+        assert editor.plan.duration==12 and not editor.plan.video_cuts
         editor.apply();editor.close();assert len(saved_episode(app.project).sections)==2
         app.project.save(tmp/'episode.hockeyproj')
         assert len(saved_episode(Project.load(tmp/'episode.hockeyproj')).sections)==2
@@ -583,6 +595,8 @@ def check():
         source=MatchSource(str(host),'','',sport='combat')
         with patch.object(SourceDialog,'wait_window'):
             dialog=SourceDialog(root,source,['ALEKSANDR XALZOV','AZAMAT ESPAY'])
+        dialog.filename.selection_range(0,5)
+        assert dialog.filename.selection_present() and dialog.filename.get()==host.name
         dialog.fighter.set('ALEKSANDR XALZOV');assert dialog.validate()
         dialog.apply();assert dialog.result==['ALEKSANDR XALZOV','','']
         dialog.destroy();root.update()
@@ -650,6 +664,14 @@ def check():
         shutil.copytree(release,release2)
         with patch('hockey_editor.folder_ui.filedialog.askdirectory',return_value=str(release2)):app.import_episode_folder()
         app.folder_import_apply();root.update();assert app.project.host==str(release2/'camera.MOV')
+        # Numbered recordings are picked in numeric order directly in import.
+        for name in ('10.mp4','2.mp4','1.mp4'):(release2/name).touch()
+        with patch('hockey_editor.folder_ui.filedialog.askdirectory',return_value=str(release2)):app.import_episode_folder()
+        root.update()
+        assert [Path(r['path']).stem for r in app.folder_import_parts]==['1','2','10']
+        plus=next(c for c in app.folder_import_window.winfo_children() if isinstance(c,ttk.Button) and c.cget('text').startswith('+'))
+        plus.invoke();assert len(app.folder_import_parts)==4
+        app.folder_import_window.destroy()
         # Permanent folder selection is inside the intro/outro dialog.
         materials=tmp.resolve()/'channel-assets';materials.mkdir()
         for name in ['Дисклеймер.mov','Telegram.mp4','Подписка.mov']:(materials/name).touch()

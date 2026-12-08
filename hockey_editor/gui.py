@@ -48,11 +48,13 @@ class App(EpisodeMixin,MatchMixin):
         root.minsize(min(960, w), min(640, h))
         root.configure(bg=ui.BG)
         self.project = Project()
+        from .profiles import apply_profile
+        apply_profile(self.project,'uz_football')
         from .preferences import restore_folder
         restore_folder(self.project)
         try:
             from .material_folder import load_kit
-            self.project.asset_folder,self.project.assets=load_kit(kit_path())
+            self.project.asset_folder,self.project.assets=load_kit(kit_path(self.project.profile))
         except (OSError,ValueError):pass
         self.project_path = None
         self.scans = {}
@@ -962,10 +964,12 @@ class App(EpisodeMixin,MatchMixin):
         if not messagebox.askyesno('Новый проект', 'Создать новый проект? Несохранённые изменения текущего проекта будут потеряны.'):
             return
         self.project = Project()
+        from .profiles import apply_profile
+        apply_profile(self.project,'uz_football')
         from .preferences import restore_folder
         restore_folder(self.project)
         from .material_folder import load_kit
-        self.project.asset_folder,self.project.assets=load_kit(kit_path())
+        self.project.asset_folder,self.project.assets=load_kit(kit_path(self.project.profile))
         self.scans.clear()
         self.index = 0
         self.project_path = None
@@ -1145,13 +1149,27 @@ class App(EpisodeMixin,MatchMixin):
         engine = engine_class(copy.deepcopy(self.project), self.index, self.cache_path(), self.cancel,
                         lambda msg: self.jobs.put(('log', msg)))
 
+        from .live_timeline import service
+        preparation=service(self)
+        warm_stop=threading.Event()
+        def warm():
+            from .live_timeline import warm_sources
+            try:warm_sources(engine.project,preparation.root,self.cancel,warm_stop)
+            except Exception:pass  # Actual preparation reports actionable errors below.
+        threading.Thread(target=warm,daemon=True).start()
         def work():
             try:
-                if engine.project.profile.startswith('uz_'):
-                    from .uz_speech import synchronize
-                    synchronize(engine.project,engine.cache,self.cancel,engine.log)
-                    self.jobs.put(('uz_project',copy.deepcopy(engine.project)))
                 plan = engine.analyze()
+                warm_stop.set()
+                engine.log('Тайминги найдены. Завершаю готовый предпросмотр перед открытием монтажа…')
+                key=preparation.request(engine.project,plan,retry=True)
+                last=''
+                while True:
+                    engine.check();state=preparation.status(key)
+                    if state['status']=='ready':break
+                    if state['status']=='error':raise ValueError('Предпросмотр: '+state['message'])
+                    if state.get('message')!=last:last=state.get('message','');engine.log(last)
+                    self.cancel.wait(.1)
                 self.jobs.put(('uz_project',copy.deepcopy(engine.project)))
                 self.jobs.put(('plan', plan))
                 from .review import pending
@@ -1169,6 +1187,7 @@ class App(EpisodeMixin,MatchMixin):
                 from .alignment import BoundaryReviewRequired
                 self.jobs.put(('boundary_required' if isinstance(e,BoundaryReviewRequired) else 'error', str(e)))
             finally:
+                warm_stop.set()
                 self.jobs.put(('done', None))
 
         self.worker = threading.Thread(target=work, daemon=True)

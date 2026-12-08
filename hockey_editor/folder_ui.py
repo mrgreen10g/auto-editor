@@ -3,7 +3,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from . import ui
-from .folder_import import root_files,build_import,unresolved_sources,presenter_folder,microphone_files
+from .folder_import import root_files,build_import,unresolved_sources,presenter_folder,microphone_files,numbered_parts
 
 
 def choose_file(parent,title,files):
@@ -30,7 +30,9 @@ def import_folder(app):
             preferred=[p for p in scripts if p.name.casefold()=='text.txt']
             if preferred:scripts=preferred
         hosts.sort(key=lambda p:(not p.stem.upper().startswith('IMG_'),p.name.casefold()))
-        host=choose_file(app.root,'Запись ведущего · MOV / MP4',hosts)
+        parts=numbered_parts(hosts)
+        host=parts[0] if parts else choose_file(app.root,'Запись ведущего · MOV / MP4',hosts)
+        if host and not parts:parts=[host]
         if not host:return
         script=choose_file(app.root,'Полный сценарий · TXT / DOCX',scripts)
         if not script:return
@@ -42,12 +44,38 @@ def import_folder(app):
     ttk.Label(w,text=f'Папка: {root}\nВедущий: {host.name}\nСценарий: {script.name}',wraplength=840,padding=12).pack(fill='x')
     hint='Ведущий и сценарий взяты из shorts, матчи — из папок лонга.' if host.parent.name.casefold()=='shorts' else 'Ведущий и сценарий взяты из выбранной папки, матчи — из вложенных папок.'
     ttk.Label(w,text='Проверьте сопоставление. Настройки голоса, музыки и оформления сохранятся.\n'+hint,wraplength=840,padding=12).pack(fill='x')
-    mic_paths=microphone_files(host.parent,host)
-    mic_choice=tk.StringVar(value='Оставить звук камеры')
-    micbar=ttk.Frame(w,padding=12);micbar.pack(fill='x')
-    ttk.Label(micbar,text='Звук ведущего:').pack(anchor='w')
-    micbox=ttk.Combobox(micbar,state='readonly',textvariable=mic_choice,values=['Оставить звук камеры']+[p.name for p in mic_paths],width=65);micbox.current(0);micbox.pack(fill='x')
-    if len(mic_paths)==1:ttk.Label(micbar,text='Рядом найдена возможная запись микрофона: '+mic_paths[0].name,wraplength=800).pack(anchor='w')
+    part_rows=[dict(path=str(p),mic='') for p in parts]
+    shell=ttk.LabelFrame(w,text='Части записи · порядок сверху вниз',padding=8);shell.pack(fill='x',padx=12)
+    canvas=tk.Canvas(shell,height=100,highlightthickness=0,bg=ui.BG);canvas.pack(side='left',fill='x',expand=True)
+    scroll=ttk.Scrollbar(shell,command=canvas.yview);scroll.pack(side='right',fill='y');canvas.configure(yscrollcommand=scroll.set)
+    rows=ttk.Frame(canvas);cid=canvas.create_window(0,0,anchor='nw',window=rows)
+    rows.bind('<Configure>',lambda _:canvas.configure(scrollregion=canvas.bbox('all')))
+    canvas.bind('<Configure>',lambda e:canvas.itemconfigure(cid,width=e.width))
+    candidates=microphone_files(host.parent)
+    def move_part(i,direction):
+        j=i+direction
+        if 0<=j<len(part_rows):part_rows[i],part_rows[j]=part_rows[j],part_rows[i];draw_parts()
+    def remove_part(i):
+        if len(part_rows)>1:part_rows.pop(i);draw_parts()
+    def draw_parts():
+        for child in rows.winfo_children():child.destroy()
+        for i,row in enumerate(part_rows):
+            ttk.Label(rows,text=str(i+1)).grid(row=i,column=0,padx=3)
+            box=ttk.Combobox(rows,state='readonly',values=[p.name for p in hosts],width=30)
+            box.set(Path(row['path']).name);box.grid(row=i,column=1,sticky='ew',padx=3,pady=3)
+            box.bind('<<ComboboxSelected>>',lambda e,r=row,b=box:r.update(path=str(hosts[b.current()])))
+            mic=ttk.Combobox(rows,state='readonly',values=['Звук камеры']+[p.name for p in candidates],width=24)
+            mic.set(Path(row['mic']).name if row['mic'] else 'Звук камеры');mic.grid(row=i,column=2,sticky='ew',padx=3)
+            mic.bind('<<ComboboxSelected>>',lambda e,r=row,b=mic:r.update(mic=str(candidates[b.current()-1]) if b.current()>0 else ''))
+            for col,label,fn in [(3,'↑',lambda n=i:move_part(n,-1)),(4,'↓',lambda n=i:move_part(n,1)),(5,'×',lambda n=i:remove_part(n))]:
+                ttk.Button(rows,text=label,width=2,command=fn).grid(row=i,column=col)
+        rows.columnconfigure(1,weight=1);rows.columnconfigure(2,weight=1)
+    def add_part():
+        selected={row['path'] for row in part_rows}
+        p=next((p for p in hosts if str(p) not in selected),None)
+        if p:part_rows.append(dict(path=str(p),mic=''));draw_parts()
+    ttk.Button(w,text='+ Часть записи из папки',command=add_part).pack(anchor='w',padx=12,pady=5)
+    draw_parts()
     table=ui.table(w,[('kind','Разбор / запись',330),('source','Папка / файл',280),('state','Состояние',220)],10)
     notice=tk.StringVar();ttk.Label(w,textvariable=notice,wraplength=840,padding=12).pack(fill='x')
     footer=ttk.Frame(w,padding=12);footer.pack(side='bottom',fill='x',before=table.master)
@@ -102,15 +130,18 @@ def import_folder(app):
             if m.path in custom:m.home,m.away,m.date,m.fighter=custom[m.path]
         refresh()
     def apply():
-        chosen=micbox.current()
-        if chosen>0:
+        try:
+            paths=[row['path'] for row in part_rows]
+            if len(set(paths))!=len(paths):raise ValueError('Одна и та же часть выбрана несколько раз.')
+            draft.host=paths[0];draft.hosts=paths;draft.microphones={}
             from .media import probe
-            try:
-                path=mic_paths[chosen-1];info=probe(path)
+            for row in part_rows:
+                if not row['mic']:continue
+                if row['mic'] in paths:raise ValueError('Часть записи камеры нельзя одновременно использовать как микрофон.')
+                info=probe(row['mic'])
                 if not info.get('audio') or info.get('duration',0)<=0:raise ValueError('В записи микрофона нет звука.')
-                draft.microphones={str(host):str(path)}
-            except Exception as error:messagebox.showerror('Микрофон',str(error),parent=w);return
-        else:draft.microphones={}
+                draft.microphones[row['path']]=row['mic']
+        except Exception as error:messagebox.showerror('Части записи',str(error),parent=w);return
         if unresolved_sources(draft):
             messagebox.showinfo('Уточните записи','У некоторых файлов не определены команды или боец. Уточните их двойным щелчком или исключите файл.',parent=w);return
         from .material_folder import resolve
@@ -124,5 +155,5 @@ def import_folder(app):
         ttk.Button(actions,text=label,command=cmd).pack(side='left',padx=(0,5))
     ttk.Button(footer,text='Отмена',command=w.destroy).pack(side='right')
     ttk.Button(footer,text='Импортировать',command=apply).pack(side='right',padx=5)
-    app.folder_import_window=w;app.folder_import_apply=apply;app.folder_import_draft=draft
+    app.folder_import_window=w;app.folder_import_apply=apply;app.folder_import_draft=draft;app.folder_import_parts=part_rows
     refresh();w.grab_set()

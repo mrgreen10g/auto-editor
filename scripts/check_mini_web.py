@@ -214,10 +214,10 @@ def check():
                 page.locator('#elementList').evaluate('(e)=>e.open=false')
                 page.locator('#timelineZoom').evaluate('(e)=>e.value=8');page.locator('#timelineZoom').dispatch_event('input')
                 assert page.evaluate('timelineWidth')>390
-                page.evaluate("selectEdit(editorState.items[0]);document.getElementById('timelineScroll').scrollLeft=timelineHits[0].x-40")
+                page.evaluate("selectEdit(editorState.items[0]);document.getElementById('timelineScroll').scrollLeft=timelineHits.find(h=>h.row.id===editorState.items[0].id).x-40")
                 click('#backToTimeline')
                 page.evaluate("timelineChoose(editorState.items[0])");click('#timelineResize');click('#timelineLeft')
-                point=page.evaluate("(()=>{const h=timelineHits[0],r=timelineCanvas.getBoundingClientRect();return {x:r.left+h.x+2,y:r.top+h.y+15,dx:timelineScale/5}})()")
+                point=page.evaluate("(()=>{const h=timelineHits.find(h=>h.row.id===editorState.items[0].id),r=timelineCanvas.getBoundingClientRect();return {x:r.left+h.x+2,y:r.top+h.y+15,dx:timelineScale/5}})()")
                 before=app.plan.cards[0].start
                 page.mouse.move(point['x'],point['y']);page.mouse.down();page.mouse.move(point['x']+point['dx'],point['y'],steps=5);page.mouse.up()
                 try:page.wait_for_function('() => editingItem===null')

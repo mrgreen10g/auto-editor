@@ -237,9 +237,9 @@ def alpha_bounds(path,cache,cancel):
 
 def asset_filter(card,cache,cancel):
     length=card.end-card.start;info=probe(card.asset)
-    if card.source_in+length>info['duration']+.034:
-        raise ValueError('Анимация короче выбранной фразы: '+Path(card.asset).name)
-    filt=f'trim=duration={length:.6f},setpts=PTS-STARTPTS,fps=30,format=rgba'
+    if card.source_in>=info['duration']:raise ValueError('Начало анимации выходит за исходник.')
+    hold=max(0,card.source_in+length-info['duration'])
+    filt=f'setpts=PTS-STARTPTS,fps=30,format=rgba'+(f',tpad=stop_mode=clone:stop_duration={hold:.6f}' if hold else '')+f',trim=duration={length:.6f}'
     if card.title=='ТЕЛЕГРАМ':
         x,y,w,h=alpha_bounds(card.asset,cache,cancel)
         filt+=f',crop={w}:{h}:{x}:{y},scale=340:600:force_original_aspect_ratio=decrease,pad=iw+16:ih+16:8:8:color=black@0'

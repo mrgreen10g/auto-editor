@@ -48,6 +48,8 @@ class LiveCards:
         cw,ch=(720,1280) if self.project.profile.endswith('_shorts') else (1280,720)
         sx=result.width/cw;sy=result.height/ch
         for i,c in enumerate(plan.cards):
+            if c.asset and i in source.info.get('asset_layers',{}):
+                asset,x,y=source.info['asset_layers'][i];result.alpha_composite(asset,(x,y))
             if c.asset or c.title in ('АРХИВНЫЕ КАДРЫ','КАДРЫ МАТЧА') or not c.start<=t<c.end:continue
             if c.title=='РАЗБОР МАТЧА' and any(v.start<=t<=v.end+tail for v,tail,_,_ in game_transitions(plan)):continue
             image,x,y=self.artwork(c);elapsed=t-c.start;left=c.end-t

@@ -21,7 +21,7 @@ def recording_key(project):
     return hashlib.sha256(json.dumps([MODEL_REV,ASR_RECIPE,recognition_prompt(project),project.profile,[b.title for b in project.blocks],data]).encode()).hexdigest()
 
 def speech_key(project):
-    return hashlib.sha256(json.dumps(['uz-local-evidence-v19-combat-cta',CATALOG_VERSION,recording_key(project),project.recording_times,[(b.uid,b.title,b.script) for b in [project.intro,*project.blocks,project.outro]]],ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(['uz-local-evidence-v20-mid-telegram',CATALOG_VERSION,recording_key(project),project.recording_times,[(b.uid,b.title,b.script) for b in [project.intro,*project.blocks,project.outro]]],ensure_ascii=False).encode()).hexdigest()
 
 def model_path(cancel,log):
     folder=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.cache')))/'HockeyAutoEditor'/'Models'/'uzbek-turbo'
@@ -443,10 +443,10 @@ def _prepare(project,segments):
                 if s['needs_review']:
                     forecast_review.append((s['start'],s['end']))
                     forecast_reasons.setdefault((s['start'],s['end']),s.get('review_reason','Слова повтора ставки распознаны неуверенно.'))
-        promos=[(a,z) for a,z in tg if lo<=a<z<=hi]
+        promos=[(max(lo,a),min(hi,z)) for a,z in tg if min(hi,z)-max(lo,a)>=.15]
         promo_review=[]
         if not promos:
-            promo_review=contextual_telegram_spans(b,segments,lo,hi,allow_analysis=project.profile=='uz_football_shorts');promos=promo_review
+            promo_review=contextual_telegram_spans(b,segments,lo,hi,allow_analysis=True);promos=promo_review
         for a,z in promos:
             if not any(a<end and z>start for start,end,_,_ in annotations):annotations.append((a,z,'ТЕЛЕГРАМ','Telegram'))
         b.asr_lines,b.speech_cards=make_lines(segments,lo,hi,annotations,sentence_split=b.sport=='football');b.speech_key=key
