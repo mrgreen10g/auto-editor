@@ -37,6 +37,7 @@ def snapshot(project,plan,index,task,card,data):
     hi=frame(end) if data.get('timeline') else frame(min(plan.duration,end+1,lo+20))
     media=plan.media or [dict(path=project.host,start=plan.source_start+a,end=plan.source_start+b,rotation=plan.rotation or 0,kind='host') for a,b in plan.keep]
     plan.media=slice_media(media,lo,hi)
+    plan.video_cuts=[frame(t-lo) for t in plan.video_cuts if lo<t<hi]
     plan.duration=frame(sum(m['end']-m['start'] for m in plan.media))
     if plan.duration<.15:raise RemoteError('Недостаточно видео для предпросмотра.')
     plan.source_start=0;plan.source_end=plan.duration;plan.keep=[(0,plan.duration)]

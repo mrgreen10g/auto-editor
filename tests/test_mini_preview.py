@@ -12,12 +12,14 @@ class MiniPreviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             app=app_fixture(Path(d));p=app.plan
             p.source_start=10;p.source_end=20;p.keep=[(0,3),(5,10)]
+            p.video_cuts=[1,2,3,5,6,7]
             p.cards.append(Card(4,7,'ИНФОРМАЦИЯ','Соседняя плашка'))
             p.inserts=[Insert(app.project.host,2,6,15,'Матч',source_min=15,source_max=19)]
             before=copy.deepcopy(p.to_dict())
             spec=snapshot(app.project,p,0,p.review_items[0],p.cards[0],dict(start=3,end=5,text='Новый текст'))
             result=spec['plan']
             self.assertEqual(result.duration,4)
+            self.assertEqual(result.video_cuts,[1,3])
             self.assertEqual([(m['start'],m['end']) for m in result.media],[(12,13),(15,18)])
             self.assertEqual((result.cards[0].start,result.cards[0].end,result.cards[0].text),(1,3,'Новый текст'))
             self.assertEqual(len(result.cards),2);self.assertEqual(result.inserts[0].source_in,15)
