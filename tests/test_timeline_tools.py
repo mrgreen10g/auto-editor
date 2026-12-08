@@ -53,3 +53,21 @@ class TimelineToolsTests(unittest.TestCase):
  def test_invalid_cut_rejected(self):
   p=Plan(0,5,[(0,5)],[],[],[],[],5,video_cuts=[float('nan')])
   with self.assertRaises(ValueError):validate_plan(p)
+ def test_razor_only_does_not_invalidate_media_preparation(self):
+  from hockey_editor.live_timeline import request_key
+  p=Plan(0,5,[(0,5)],[],[],[],[],5)
+  project=Project()
+  self.assertEqual(request_key(project,p),request_key(project,split(p,'host',0,2)))
+ def test_asset_and_static_cards_follow_same_stack(self):
+  from PIL import Image
+  from unittest.mock import patch
+  from hockey_editor.live_cards import LiveCards
+  project=Project();project.settings.animate_cards=False;project.settings.wobble=False
+  p=Plan(0,5,[(0,5)],[],[],[Card(0,5,'СТАТИСТИКА','one'),Card(0,5,'ТЕЛЕГРАМ','two',asset='mock.mp4')],[],5)
+  raw=Image.new('RGB',(640,360),'blue');asset=Image.new('RGBA',(100,100),'red');static=Image.new('RGBA',(200,200),'green')
+  with tempfile.TemporaryDirectory() as tmp:
+   overlays=LiveCards(project,Path(tmp));raw.info['asset_layers']={1:(asset,0,0)}
+   with patch.object(overlays,'artwork',return_value=(static,0,0)):
+    self.assertEqual(overlays.compose(raw,2,p).getpixel((10,10)),(255,0,0))
+    p,_=reorder(p,0,1);raw.info['asset_layers']={0:(asset,0,0)}
+    self.assertEqual(overlays.compose(raw,2,p).getpixel((10,10)),(0,128,0))

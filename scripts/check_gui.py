@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import tkinter as tk
 from tkinter import ttk
 
@@ -185,6 +185,8 @@ def check():
             def __init__(self, project, *args):
                 self.project = project
                 assert project is not app.project
+            def log(self,message):pass
+            def check(self):pass
             def analyze(self):
                 return copy.deepcopy(plan)
             def render(self, value, target):
@@ -197,7 +199,8 @@ def check():
                 time.sleep(.02)
             assert not app.busy
             root.update()
-        with patch('hockey_editor.gui.Engine', FakeEngine), patch.object(app, 'cache_path', return_value=tmp / 'cache'):
+        prepared=Mock();prepared.request.return_value='test-ready';prepared.status.return_value={'status':'ready'}
+        with patch('hockey_editor.gui.Engine', FakeEngine), patch.object(app, 'cache_path', return_value=tmp / 'cache'), patch('hockey_editor.live_timeline.service',return_value=prepared), patch('hockey_editor.live_timeline.warm_sources'):
             app.start(False)
             drain()
             assert app.page == 'review' and app.plan is not None
@@ -717,7 +720,12 @@ def check():
 
 
 if __name__ == '__main__':
-    check()
+    import faulthandler
+    faulthandler.dump_traceback_later(180,repeat=True)
+    def unexpected_dialog(*args,**kwargs):raise AssertionError('Unexpected dialog: '+repr(args))
+    with patch('tkinter.messagebox.showerror',side_effect=unexpected_dialog),patch('tkinter.messagebox.showinfo',side_effect=unexpected_dialog):
+        check()
+    faulthandler.cancel_dump_traceback_later()
 
 
 
