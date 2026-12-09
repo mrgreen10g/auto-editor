@@ -8,6 +8,16 @@ MODELS={
  'quality':dict(label='Qwen3 8B · повышенное качество',file='Qwen3-8B-Q4_K_M.gguf',repo='Qwen/Qwen3-8B-GGUF',sha='d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785',disk=12,ram=10),
 }
 
+def free_memory():
+    if os.name!='nt':return None
+    import ctypes
+    class Memory(ctypes.Structure):
+        _fields_=[('length',ctypes.c_ulong),('load',ctypes.c_ulong)]+[(n,ctypes.c_ulonglong) for n in ('total','available','page_total','page_available','virtual_total','virtual_available','extended')]
+    m=Memory();m.length=ctypes.sizeof(m)
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):return m.available
+    return None
+
+
 def configuration():
     value=preferences.read().get('local_ai',{})
     if not isinstance(value,dict):value={}

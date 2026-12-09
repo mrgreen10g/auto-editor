@@ -18,6 +18,7 @@ def show(app):
     ttk.Label(body,text='Локальный ИИ для РУ и УЗ выпусков',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=(0,10))
     config=ai_config.configuration();memory=local_ai.free_memory();cpus=os.cpu_count() or 2
     recommended=ai_config.recommendation(memory,cpus)
+    if not preferences.read().get('local_ai'):config['model']=recommended
     ttk.Label(body,text=f"CPU: {cpus} потоков · свободная ОЗУ: "+(f'{memory/1024**3:.1f} ГБ' if memory is not None else 'не определена')+f"\nРекомендация по памяти: {ai_config.MODELS[recommended]['label']}. Скорость проверяется на этом сервере.",wraplength=700).pack(anchor='w')
     row=ttk.Frame(body);row.pack(fill='x',pady=12)
     ttk.Label(row,text='Модель').grid(row=0,column=0,sticky='w')
