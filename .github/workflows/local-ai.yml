@@ -1,0 +1,33 @@
+name: Local AI install and inference
+on:
+  push:
+    branches: [work-uz-combat]
+    paths:
+      - 'hockey_editor/local_ai.py'
+      - 'hockey_editor/ai_config.py'
+      - 'hockey_editor/ai_download.py'
+      - 'scripts/check_local_ai.py'
+      - '.github/workflows/local-ai.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ai:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install certifi
+      - name: Download verified model and test local Russian and Uzbek inference
+        run: python scripts/check_local_ai.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-ai-diagnostics
+          path: build/local-ai-check.json
+          if-no-files-found: warn

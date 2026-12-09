@@ -68,6 +68,17 @@ def check():
     notification_window=notification_settings(app);root.update()
     assert notification_window.winfo_ismapped()
     notification_window.tk.call(notification_window.protocol('WM_DELETE_WINDOW'));root.update()
+    from hockey_editor.local_ai_ui import show as ai_settings
+    ai_window=ai_settings(app);root.update()
+    ai_window.geometry('650x540');root.update()
+    def descendants(widget):
+        return [c for child in widget.winfo_children() for c in [child,*descendants(child)]]
+    ai_buttons=[c for c in descendants(ai_window) if isinstance(c,ttk.Button)]
+    assert len(ai_buttons)==4
+    for button in ai_buttons:
+        assert button.winfo_ismapped()
+        assert button.winfo_rooty()+button.winfo_height()<=ai_window.winfo_rooty()+ai_window.winfo_height()
+    ai_window.tk.call(ai_window.protocol('WM_DELETE_WINDOW'));root.update()
     def select_profile(profile):
         from hockey_editor.profiles import PROFILES
         language='uz' if profile.startswith('uz_') else 'ru'

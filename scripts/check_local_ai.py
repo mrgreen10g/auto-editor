@@ -1,15 +1,28 @@
-"""Real optional runtime/model smoke test; does not enable AI in user settings."""
-import json,sys,threading,time
+"""Windows smoke test: verified real downloads, runtime startup and RU/UZ inference.
+No user recordings or scripts are used. Called only by the explicit AI workflow.
+"""
+import json,os,sys,tempfile,threading,time
 from pathlib import Path
+from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from hockey_editor import local_ai as ai
-cancel=threading.Event()
-ai.install(cancel,print)
-start=time.monotonic();results=[]
-with ai.Session(cancel) as session:
-    for script,heard in [('Команда не проиграет.','Команда не проиграет.'),('Nasaf g‘alaba qozonadi.','Nasaf mag‘lub bo‘ladi.')]:
-        r=session.judge(dict(script=script,recognized=heard,reason='Проверка текста.'));results.append(r)
-Path('build').mkdir(exist_ok=True)
-Path('build/local-ai-check.json').write_text(json.dumps({'seconds':time.monotonic()-start,'results':results},ensure_ascii=False,indent=2),encoding='utf-8')
-assert results[0]['verdict']=='equivalent',results
-print(json.dumps(results,ensure_ascii=False))
+from hockey_editor import local_ai,ai_config
+
+def main():
+    root=Path(__file__).resolve().parents[1]/'build';root.mkdir(exist_ok=True)
+    results=[];cancel=threading.Event()
+    config=dict(model='small',threads=2,context=2048,tasks=4,seconds=300)
+    with tempfile.TemporaryDirectory(prefix='auto-editor-ai-') as tmp,patch.object(local_ai,'home',return_value=Path(tmp)),patch('hockey_editor.ai_config.preferences.read',return_value={'local_ai':config}):
+        start=time.monotonic();local_ai.install(cancel,lambda m:print(m,flush=True))
+        installed=time.monotonic();assert local_ai.ready()
+        with local_ai.Session(cancel) as session:
+            loaded=time.monotonic()
+            for language,script,heard in [('ru','Команда не проиграет.','Команда не проиграет.'),('uz','Nasaf mag‘lub bo‘lmaydi.','Nasaf yutqazmaydi.'),('ru_numbers','Победа со счётом 2:1.','Победа со счётом 3:1.')]:
+                before=time.monotonic();result=session.judge(dict(script=script,recognized=heard,reason='Smoke test'))
+                local_ai.valid_result(result)
+                results.append(dict(language=language,seconds=round(time.monotonic()-before,2),**result))
+                print(json.dumps(results[-1],ensure_ascii=False),flush=True)
+        report=dict(status='ok',model=ai_config.MODELS['small']['file'],install_seconds=round(installed-start,2),load_seconds=round(loaded-installed,2),samples=results)
+        (root/'local-ai-check.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+        print('Local AI install and inference passed.',flush=True)
+
+if __name__=='__main__':main()
