@@ -53,13 +53,8 @@ def show(app):
             try:
                 if kind=='install':local_ai.install(cancel,messages.put)
                 else:
-                    begin=time.monotonic()
-                    with local_ai.Session(cancel) as session:
-                        loaded=time.monotonic();messages.put(f'Модель загружена за {loaded-begin:.1f} с. Проверяю РУ и УЗ фразы…')
-                        samples=[dict(script='Команда не проиграет.',recognized='Команда не проиграет.',reason='Проверка РУ'),dict(script='Nasaf mag‘lub bo‘lmaydi.',recognized='Nasaf yutqazmaydi.',reason='Проверка УЗ')]
-                        for sample in samples:
-                            start=time.monotonic();result=session.judge(sample);messages.put(f"{sample['reason']}: {time.monotonic()-start:.1f} с. {result['reason']}")
-                    messages.put(f'Проверка запуска завершена за {time.monotonic()-begin:.1f} с. Это тест работы модели, а не гарантия точности на всех выпусках.')
+                    from .ai_benchmark import run
+                    run(cancel,messages.put)
             except Exception as e:messages.put(diagnostic(e))
             finally:messages.put(None)
         threading.Thread(target=worker,daemon=True).start()

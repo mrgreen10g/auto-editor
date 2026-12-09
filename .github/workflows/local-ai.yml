@@ -5,6 +5,7 @@ on:
     paths:
       - 'hockey_editor/local_ai.py'
       - 'hockey_editor/ai_config.py'
+      - 'hockey_editor/ai_benchmark.py'
       - 'hockey_editor/ai_download.py'
       - 'scripts/check_local_ai.py'
       - '.github/workflows/local-ai.yml'
