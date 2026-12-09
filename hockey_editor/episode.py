@@ -176,7 +176,8 @@ def store_episode(project,plan):
                 if hi-lo<.15:continue
                 if cards and value.title in ('СМЕНА МАТЧА','ИТОГИ ВЫПУСКА'):continue
                 v=copy.deepcopy(value);v.start=frame(lo-s['start']);v.end=frame(hi-s['start'])
-                if not cards or v.asset:v.source_in=frame(v.source_in+lo-value.start)
+                # Source timestamps belong to the source media timebase, not the output frame grid.
+                if not cards or v.asset:v.source_in=v.source_in+max(0.,lo-value.start)
                 if cards and (lo!=value.start or hi!=value.end):v.line=-1
                 if cards and v.line>=0:v.line-=s['line_start']
                 result.append(v)
