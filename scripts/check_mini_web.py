@@ -190,6 +190,18 @@ def check():
                 app.project.asset_folder=str(kit);app.project.assets['telegram']=str(tg)
                 click('#editTab');expect(page.locator('#editRows .item')).to_have_count(1)
                 page.wait_for_function("() => liveActive && !previewPreparing",timeout=90000)
+                original_cards=copy.deepcopy(app.plan.cards)
+                from hockey_editor.uz_football_facts import visual,editorial
+                from hockey_editor.model import Block
+                text="Portugaliya ketma-ket 5 g'alaba qozongan."
+                motion=Card(0,4,'JAMOA FORMASI',text,visual=visual(text,'JAMOA FORMASI'))
+                app.plan.cards=editorial([motion],Block(title='Portugaliya — Uels'))
+                old_profile=app.project.profile;app.project.profile='uz_football'
+                page.evaluate('refreshEditor()');page.wait_for_function("()=>liveActive && [...liveImages.values()].some(a=>a.motion)",timeout=90000)
+                assert page.evaluate("[...liveImages.values()].some(a=>a.motion&&a.image.width===a.width*2&&a.image.height===a.height*1.5)")
+                page.evaluate('seekLive(1.0);drawLive()')
+                app.plan.cards=original_cards;app.project.profile=old_profile
+                page.evaluate('refreshEditor()');page.wait_for_function("()=>liveActive&&!previewPreparing",timeout=90000)
                 click('#elementList > summary');page.get_by_text('Добавить Telegram-вставку',exact=True).click()
                 page.locator('#rangeStart').fill('00:05.00');page.locator('#rangeEnd').fill('00:05.80');click('#newTelegram')
                 assert app.plan.cards[-1].title=='ТЕЛЕГРАМ' and app.plan.cards[-1].asset==str(tg.resolve())
