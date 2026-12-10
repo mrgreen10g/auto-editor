@@ -75,6 +75,9 @@ def visual(text,title):
    for score in re.findall(r'\b\d{1,2}:\d{1,2}(?=\b|ga\b|da\b|dan\b|ni\b)',source):items.append(dict(value=score,label='Hisob'))
   for m in re.finditer(r'(?:urilgan gollar(?: soni)?|o.tkazib yuborilgan gollar)\s*[—:-]\s*(\d+)\s*(?:ta)?',t):
    items.append(dict(value=m[1],label='O‘tkazilgan gollar' if m[0].startswith("o't") else 'Gollar'))
+ for m in re.finditer(r"(\d+)\s*(?:marta\s*)?(yutgan|yutqazgan|durang o.ynagan)\b",t):
+  items.append(dict(value=m[1],label='G‘alabalar' if m[2]=='yutgan' else 'Mag‘lubiyatlar' if m[2]=='yutqazgan' else 'Duranglar'))
+ for m in re.finditer(r"(\d+)\s*[- ]?(?:inchi|nchi)\s+daqiqa",t):items.append(dict(value=m[1],label='Daqiqa'))
  # Explicit winless runs and ordinal standings need different labels from dates.
  for m in re.finditer(r"(\d+)\s*(?:ta\s*)?(?:o.yin|uchrashuv)\w*.{0,55}(?:g.alaba qozonmagan|g.alaba qozona olmagan)",t):
   items.extend([dict(value=m[1],label='Uchrashuvlar'),dict(value='0',label='G‘alabalar')])

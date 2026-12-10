@@ -8,6 +8,12 @@ class FootballMotionTests(unittest.TestCase):
  def card(self,text="Portugaliya ketma-ket 5 g'alaba qozongan."):
   c=Card(0,4,'JAMOA FORMASI',text,visual=visual(text,'JAMOA FORMASI'))
   return editorial([c],Block(title='Portugaliya — Uels'))[0]
+ def test_spoken_wins_and_minute_are_distinct(self):
+  data=visual("Barselona 10 o'yinda 10 marta yutgan.",'JAMOA FORMASI')
+  self.assertIn({'value':'10','label':'G‘alabalar'},data['metrics'])
+  data=visual("Lekin 88 inchi daqiqada gol o'tkazib yubordi.",'TAQVIM')
+  self.assertIn({'value':'88','label':'Daqiqa'},data['metrics'])
+  self.assertFalse(any(m['value']=='88' and 'goll' in m['label'].lower() for m in data['metrics']))
  def test_motion_and_fullscreen(self):
   c=self.card();self.assertEqual(frame(c).size,(1280,720));self.assertNotEqual(frame(c,0).tobytes(),frame(c,1).tobytes())
   self.assertTrue(hidden(Card(0,4,'X','Y'),2,[c]));self.assertFalse(hidden(c,2,[c]))
