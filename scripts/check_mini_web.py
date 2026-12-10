@@ -194,6 +194,16 @@ def check():
                 page.locator('#rangeStart').fill('00:05.00');page.locator('#rangeEnd').fill('00:05.80');click('#newTelegram')
                 assert app.plan.cards[-1].title=='ТЕЛЕГРАМ' and app.plan.cards[-1].asset==str(tg.resolve())
                 click('#editUndo');assert len(app.plan.cards)==1
+                page.locator('#newCardType').select_option('ВАЖНЫЙ ФАКТ')
+                page.locator('#rangeStart').fill('00:05.00');page.locator('#rangeEnd').fill('00:06.00');click('#newCard')
+                assert app.plan.cards[-1].title=='ВАЖНЫЙ ФАКТ'
+                click('#editUndo');assert len(app.plan.cards)==1
+                page.evaluate("selectEdit(editorState.items.find(x=>x.kind==='card'));seekTimeline(4)")
+                page.get_by_role('button',name='Копировать элемент',exact=True).click()
+                page.get_by_role('button',name='Вставить у курсора',exact=True).click()
+                page.wait_for_function("()=>!editorMutating && editorState.items.filter(x=>x.kind==='card').length===2")
+                assert app.plan.cards[-1].start==4
+                click('#editUndo');assert len(app.plan.cards)==1
                 page.locator('#elementList').evaluate('(e)=>e.open=false')
                 click('#elementList > summary');click('#editRows .item');page.locator('#editType').select_option('ВОПРОС ЗРИТЕЛЮ');page.locator('#editText').fill('Кто победит?');page.locator('#editStart').fill('00:01.50');click('#saveEdit')
                 assert app.plan.cards[0].title=='ВОПРОС ЗРИТЕЛЮ' and app.plan.cards[0].start==1.5
