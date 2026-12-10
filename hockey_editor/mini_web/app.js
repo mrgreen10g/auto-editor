@@ -88,7 +88,7 @@ async function open(id){
  const rows=filteredRows(),position=rows.findIndex(x=>x.id===id);
  $('itemPosition').textContent=position>=0?`${position+1} из ${rows.length}`:'';
  $('previousItem').disabled=position<=0;$('nextItem').disabled=position<0||position>=rows.length-1;
- $('list').hidden=true;$('detail').hidden=false;$('actions').hidden=false;$('itemTitle').textContent=result.title;$('where').textContent=result.where||'';$('reason').textContent=result.reason||'';
+ $('list').hidden=true;$('detail').hidden=false;$('actions').hidden=false;$('itemTitle').textContent=result.title;$('where').textContent=result.where||'';$('reason').textContent=result.reason||'';let ai=document.getElementById('aiReviewResult');if(!ai){ai=document.createElement('section');ai.id='aiReviewResult';ai.style.cssText='white-space:pre-wrap;padding:12px;margin:12px 0;border:1px solid currentColor;border-radius:12px';$('reason').after(ai);}ai.hidden=!result.ai;ai.textContent=result.ai?'ЛОКАЛЬНЫЙ ИИ\n\n'+result.ai:'';
  for(const field of ['script','recognized','text'])$(field).value=result[field]||'';
  const clip=result.kind==='clip';
  $('visibleTiming').textContent=clip?'Границы ниже относятся к исходной записи матча.':timeText(result.start)+' → '+timeText(result.end)+' · '+(result.end-result.start).toFixed(2)+' с на дорожке выпуска';

@@ -9,7 +9,7 @@ MODEL_SHA='d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5'
 RUNTIME_URL='https://github.com/ggml-org/llama.cpp/releases/download/b11960/llama-b11960-bin-win-cpu-x64.zip'
 RUNTIME_SHA='73f962f82850d244db47eaacb9d913637027b82399124324298576d58c5f4287'
 LOCK=threading.Lock()
-VERSION=3
+VERSION=4
 
 def home():return preferences.location().parent/'local-ai'
 def enabled():return preferences.read().get('local_ai_enabled',False) is True
@@ -136,4 +136,4 @@ def description(task):
     r=task.get('ai_review',{})
     if r.get('input_key')!=key(task):return ''
     label={'equivalent':'Смысл совпадает','different':'Возможно расхождение','uncertain':'Недостаточно данных'}.get(r.get('verdict'))
-    return ('\nИИ · '+label+': '+r.get('reason','')+'\nЭто подсказка по тексту; время и плашку проверьте вручную.') if label else ''
+    return ('Заключение: '+label+'\n\nОбъяснение:\n'+r.get('reason','')+'\n\nДействие:\n'+{'equivalent':'Сверьте время и вид плашки, затем нажмите «Оставить».','different':'Прослушайте участок и проверьте факты в сценарии и плашке.','uncertain':'Проверьте распознанный текст и прослушайте исходную запись.'}[r['verdict']]) if label else ''

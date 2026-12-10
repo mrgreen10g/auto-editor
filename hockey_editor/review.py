@@ -404,7 +404,8 @@ def retain_legacy_edits(project):
 
 
 def script_context(block,card,line):
-    if block.language!='uz':return line.text if line else card.text
+    if line and line.text.strip():return line.text
+    if block.language!='uz':return card.text
     from .alignment import split_script
     rows=split_script(block.script)
     return max(rows,key=lambda text:SequenceMatcher(None,text.casefold(),card.text.casefold()).ratio()) if rows else card.text

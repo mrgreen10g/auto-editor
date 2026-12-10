@@ -35,12 +35,15 @@ class ReviewDialog:
         from .ui import ScrollPage
         left=ttk.Frame(body);self.details=ScrollPage(body);right=self.details.content
         body.add(left,weight=1);body.add(self.details,weight=2)
-        self.table=ttk.Treeview(left,columns=('time','kind','state','text'),show='headings',height=16)
-        for key,title,width in [('time','Время',75),('kind','Тип плашки',155),('state','Решение',75),('text','Текст',180)]:
+        self.table=ttk.Treeview(left,columns=('time','kind','state','ai','text'),show='headings',height=16)
+        for key,title,width in [('time','Время',75),('kind','Тип плашки',155),('state','Решение',75),('ai','ИИ',135),('text','Текст',180)]:
             self.table.heading(key,text=title);self.table.column(key,width=width)
         scroll=ttk.Scrollbar(left,orient='vertical',command=self.table.yview);self.table.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y');self.table.pack(fill='both',expand=True);self.table.bind('<<TreeviewSelect>>',self.select)
         self.reason=tk.StringVar();reason_label=ttk.Label(right,textvariable=self.reason,wraplength=550);reason_label.pack(fill='x')
+        self.ai_text=tk.StringVar()
+        self.ai_panel=ttk.LabelFrame(right,text='Заключение локального ИИ',padding=10);self.ai_panel.pack(fill='x',pady=10)
+        ai_label=ttk.Label(self.ai_panel,textvariable=self.ai_text,wraplength=520);ai_label.pack(fill='x')
         self.text_fields=ttk.Frame(right);self.text_fields.pack(fill='both',expand=True)
         self.text_panels=[]
         for attr,title in [('script','Сценарий'),('heard','Распознано в речи'),('text','Текст плашки')]:
@@ -62,8 +65,9 @@ class ReviewDialog:
         if project.profile.startswith('uz_'):
             ttk.Button(actions,text='Перевод на русский',command=self.translate).grid(row=1,column=0,columnspan=2,sticky='ew',pady=(4,0))
         ttk.Button(actions,text='Перепроверить текст локальным ИИ',command=self.ai_review).grid(row=2,column=0,columnspan=2,sticky='ew',pady=4)
+        ttk.Button(actions,text='ИИ: проверить все спорные плашки',command=lambda:self.ai_review(True)).grid(row=3,column=0,columnspan=2,sticky='ew',pady=4)
         help_label=ttk.Label(right,text='Звук читается из исходников: пересборка видео не нужна. Время плашек указано на монтажной дорожке.',wraplength=550);help_label.pack(fill='x')
-        right.bind('<Configure>',lambda e:[label.configure(wraplength=max(150,e.width-20)) for label in (reason_label,help_label)],add='+')
+        right.bind('<Configure>',lambda e:[label.configure(wraplength=max(150,e.width-20)) for label in (reason_label,help_label,ai_label)],add='+')
         # A non-expanding grid row reserves action space even when the form is taller
         # than a remote desktop. Never put these controls inside the scrolled form.
         self.footer=bottom=ttk.Frame(w);bottom.grid(row=3,column=0,sticky='ew',padx=12,pady=8)
@@ -121,6 +125,13 @@ class ReviewDialog:
         ids=self.table.selection()
         return next((x for x in self.plan.review_items if ids and x['id']==ids[0]),None)
 
+    @staticmethod
+    def ai_label(task):
+        from .local_ai import key
+        result=task.get('ai_review',{})
+        if result.get('input_key')!=key(task):return 'Не проверено'
+        return {'equivalent':'Смысл совпадает','different':'Расхождение','uncertain':'Нужна проверка'}.get(result.get('verdict'),'Не проверено')
+
     def refresh(self):
         update_task_times(self.plan)
         self.table.delete(*self.table.get_children());cards={c.review_id:c for c in self.plan.cards}
@@ -130,7 +141,7 @@ class ReviewDialog:
             card=cards.get(task['id']);title=card.text if card else task['script']
             from .review import describe_card
             kind,_=describe_card(card,task,self.project,self.plan)
-            self.table.insert('','end',iid=task['id'],values=(format_time(task['start']),kind,labels[task['status']],title.replace('\n',' ')))
+            self.table.insert('','end',iid=task['id'],values=(format_time(task['start']),kind,labels[task['status']],self.ai_label(task),title.replace('\n',' ')))
         self.status.set(f'Осталось проверить: {len(pending(self.plan))}. Решения применяются к проекту сразу; сохраните проект перед закрытием программы.')
         ids=self.table.get_children()
         if ids:self.table.selection_set(ids[0]);self.select()
@@ -144,8 +155,9 @@ class ReviewDialog:
         from .review import describe_card
         kind,where=describe_card(card,task,self.project,self.plan)
         from .local_ai import description
-        self.reason.set(kind+' · '+where+'\n'+task['reason']+description(task))
+        self.reason.set(kind+' · '+where+'\n'+task['reason'])
         from .review import heard_context
+        self.ai_text.set(description(task) or 'ИИ ещё не проверял этот фрагмент. Используйте кнопку перепроверки ниже.')
         heard=task.get('recognized','') or heard_context(self.plan,task['start'],task['end'])
         for box,value in [(self.script,task['script']),(self.heard,heard),(self.text,card.text if card else '')]:
             box.configure(state='normal');box.delete('1.0','end');box.insert('1.0',value)
@@ -172,16 +184,17 @@ class ReviewDialog:
         from .review_translation import show
         show(self.window, tuple(box.get('1.0','end').strip() for box in (self.script,self.heard,self.text)), self.cache)
 
-    def ai_review(self):
+    def ai_review(self,all_pending=False):
         if self.busy or not self.selected():return
         from .local_ai import annotate
         snapshot=copy.deepcopy(self.plan);selected=self.selected()['id']
-        snapshot.review_items=[t for t in snapshot.review_items if t['id']==selected]
+        snapshot.review_items=[t for t in snapshot.review_items if t.get('status')=='pending' and (all_pending or t['id']==selected)]
         self.cancel.clear();self.busy=True;self.status.set('Локальный ИИ проверяет текст…')
         def work():
             try:
                 annotate(snapshot,self.cache,self.cancel,lambda text:self.jobs.put(('error',text)),True)
-                if not self.cancel.is_set():self.jobs.put(('ai',snapshot.review_items[0]))
+                if not self.cancel.is_set():
+                    for task in snapshot.review_items:self.jobs.put(('ai',task))
             except Exception as error:self.jobs.put(('error',str(error)))
             finally:self.jobs.put(('done',None))
         threading.Thread(target=work,daemon=True).start()
@@ -224,7 +237,7 @@ class ReviewDialog:
                     from .local_ai import key
                     task=next((t for t in self.plan.review_items if t['id']==value['id']),None)
                     if task and task.get('status')=='pending' and key(task)==key(value) and value.get('ai_review'):
-                        task['ai_review']=value['ai_review'];self.on_apply(copy.deepcopy(self.plan));self.select()
+                        task['ai_review']=value['ai_review'];self.on_apply(copy.deepcopy(self.plan));self.refresh()
                 elif kind=='error':self.status.set(value)
                 elif kind=='done':self.busy=False
         except queue.Empty:pass
