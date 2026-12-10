@@ -9,6 +9,7 @@ def exclusive(cards):
     for _,original in sorted(enumerate(cards),key=lambda v:(-priority.get(v[1].title,1),v[1].start,v[0])):
         intervals=[(original.start,original.end)]
         for busy in accepted:
+            if original.visual.get('design')=='football-motion-1' and busy.visual.get('design')=='football-motion-1' and original.visual.get('layout')==busy.visual.get('layout')=='side' and original.visual.get('side')!=busy.visual.get('side'):continue
             remaining=[]
             for a,z in intervals:
                 if busy.start>=z or busy.end<=a:remaining.append((a,z))

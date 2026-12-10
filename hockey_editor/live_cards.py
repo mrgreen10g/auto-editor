@@ -47,12 +47,22 @@ class LiveCards:
         result=source.convert('RGBA');s=self.project.settings
         cw,ch=(720,1280) if self.project.profile.endswith('_shorts') else (1280,720)
         sx=result.width/cw;sy=result.height/ch
+        from .football_motion import active,frame,position,hidden,fullscreen
         for i,c in enumerate(plan.cards):
+            if hidden(c,t,plan.cards):continue
             if c.asset and i in source.info.get('asset_layers',{}):
                 asset,x,y=source.info['asset_layers'][i];result.alpha_composite(asset,(x,y))
             if c.asset or c.title in ('АРХИВНЫЕ КАДРЫ','КАДРЫ МАТЧА') or not c.start<=t<c.end:continue
             if c.title=='РАЗБОР МАТЧА' and any(v.start<=t<=v.end+tail for v,tail,_,_ in game_transitions(plan)):continue
-            image,x,y=self.artwork(c);elapsed=t-c.start;left=c.end-t
+            elapsed=t-c.start;left=c.end-t
+            if active(c,self.project.profile):
+                progress=min(1,max(0,int(elapsed*15)/11)) if s.animate_cards else 1
+                key=('motion',repr(c.visual),c.scale,progress)
+                if key not in self.images:
+                    self.images[key]=frame(c,progress)
+                    if len(self.images)>128:self.images.pop(next(iter(self.images)))
+                image=self.images[key];x,y=position(c)
+            else:image,x,y=self.artwork(c)
             if self.project.profile.endswith('_shorts') and c.title!='РАЗБОР МАТЧА':
                 for a,b in panel_intervals(plan):
                     if a<=t<b:
@@ -60,7 +70,7 @@ class LiveCards:
                         amount=(1-math.cos(math.pi*min(1,(t-a)/edge,(b-t)/edge)))/2 if s.transitions else 1
                         y+=(min(1130-image.height,y+70)-y)*amount
                         break
-            divider=c.title in ('СМЕНА МАТЧА','ИТОГИ ВЫПУСКА');edge=min(.25,(c.end-c.start)/3)
+            divider=c.title in ('СМЕНА МАТЧА','ИТОГИ ВЫПУСКА') or fullscreen(c);edge=min(.25,(c.end-c.start)/3)
             animate=(s.transitions if divider else s.animate_cards) and c.title!='ПОДПИСКА'
             image=image.resize((max(1,round(image.width*sx)),max(1,round(image.height*sy))),Image.Resampling.BILINEAR)
             if s.wobble and not divider and c.title!='ПОДПИСКА':

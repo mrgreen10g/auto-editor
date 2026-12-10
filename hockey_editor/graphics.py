@@ -147,6 +147,11 @@ def card_image(card, path, logos=None,profile='ru_hockey'):
 
 
 def _card_image(card, path, logos=None,profile='ru_hockey'):
+    from .football_motion import active,frame,position
+    if active(card,profile):
+        import copy
+        base=copy.copy(card);base.scale=1;base.offset_x=base.offset_y=0
+        frame(base).save(path);return position(base)
     if profile.endswith('_shorts') and card.title=='ПОЛНЫЙ РАЗБОР':
         from .shorts_cta import image
         return image(card,path,language='uz' if profile.startswith('uz_') else 'ru')

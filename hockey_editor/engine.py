@@ -168,6 +168,10 @@ class Engine:
             plan.media=media_ranges(p,plan,parts,self.cache,self.cancel,self.log)
         from .ai_editor import analyze as ai_edit
         ai_edit(plan,block,self.cache,self.cancel,self.log)
+        if p.profile=='uz_football' and p.settings.informative_cards:
+            from .uz_football_facts import editorial,speech_visuals
+            speech_visuals(plan,block,self.cache)
+            plan.cards=editorial(plan.cards,block)
         from .review import attach,preserve_edits
         attach(plan,block,p)
         preserve_edits(p.blocks[self.index].edit_plan,plan)
@@ -302,12 +306,17 @@ class Engine:
                     from .framing import asset_filter
                     filt,x,y=asset_filter(card,self.cache,self.cancel)
                 args+=['-threads','1','-ss',card.source_in,'-i',card.asset]
+            elif s.animate_cards and __import__('hockey_editor.football_motion',fromlist=['active']).active(card,p.profile):
+                from .football_motion import sequence,position,FPS,FRAMES
+                image=sequence(card,self.cache)/'%02d.png';x,y=position(card)
+                args+=['-framerate',str(FPS),'-i',image]
+                filt=f'format=rgba,tpad=stop_mode=clone:stop_duration={length:.6f},trim=duration={length:.6f},setpts=PTS-STARTPTS'
             else:
                 image=self.cache/f'card-{i}.png';x,y=card_image(card,image,p.team_logos,p.profile)
                 args+=['-loop','1','-framerate','30','-i',image]
                 filt=f'trim=duration={length:.6f},setpts=PTS-STARTPTS,format=rgba'
             edge=min(.35 if shorts and card.asset else .25,length/3)
-            divider=card.title in ('СМЕНА МАТЧА','ИТОГИ ВЫПУСКА')
+            divider=card.title in ('СМЕНА МАТЧА','ИТОГИ ВЫПУСКА') or __import__('hockey_editor.football_motion',fromlist=['fullscreen']).fullscreen(card)
             animate=(s.transitions if divider or (shorts and card.asset) else s.animate_cards) and card.title!='ПОДПИСКА'
             if animate:filt+=f',fade=t=in:d={edge:.6f}:alpha=1,fade=t=out:st={length-edge:.6f}:d={edge:.6f}:alpha=1'
             if s.wobble and not divider and card.title!='ПОДПИСКА' and not (shorts and card.asset):filt+=f",rotate='0.00349*sin(2*PI*t/4+{i})':ow=iw:oh=ih:c=none"
@@ -324,6 +333,8 @@ class Engine:
             if animate and not divider and not (shorts and card.asset):ypos+=f'+16*pow(max(0,1-(t-{card.start:.6f})/{edge:.6f}),2)+16*pow(max(0,1-({card.end:.6f}-t)/{edge:.6f}),2)'
             if animate and divider:xpos+=f'+1280*pow(max(0,1-(t-{card.start:.6f})/{edge:.6f}),2)'
             enabled=f'gte(t,{card.start:.6f})*lt(t,{card.end:.6f})'
+            from .football_motion import fullscreen
+            if not fullscreen(card):enabled+=''.join(f'*not(gte(t,{c.start:.6f})*lt(t,{c.end:.6f}))' for c in plan.cards if fullscreen(c))
             if card.title=='РАЗБОР МАТЧА':
                 enabled+=''.join(f'*not(between(t,{c.start:.6f},{c.end+tail:.6f}))' for c,tail,_,_ in game_transitions(plan))
             nv=f'panel{i}';fl.append(f"[{v}][card{i}]overlay=x='{xpos}':y='{ypos}':eof_action=pass:repeatlast=0:enable='{enabled}'[{nv}]");v=nv

@@ -82,16 +82,20 @@ def artwork(bridge,data):
         c.text=str(data['text']).strip()
         if not c.text or len(c.text)>4000:raise RemoteError('Введите текст до 4000 символов.')
     c.offset_x=c.offset_y=0;c.scale=1
-    digest=hashlib.sha256(json.dumps([c.title,c.text,c.fixture,c.visual,app.project.profile,
+    digest=hashlib.sha256(json.dumps(['football-motion-1',c.title,c.text,c.fixture,c.visual,app.project.profile,
         {k:identity(v) for k,v in app.project.team_logos.items()}],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     cache=Path(app.cache_path())/'mobile-live-art';cache.mkdir(parents=True,exist_ok=True)
     path=cache/(digest+'.png');meta=cache/(digest+'.json')
     from .graphics import card_image
     from PIL import Image
     if not path.exists() or not meta.exists():
-        x,y=card_image(c,path,app.project.team_logos,app.project.profile)
-        with Image.open(path) as im:width,height=im.size
-        meta.write_text(json.dumps(dict(x=x,y=y,width=width,height=height)))
+        from .football_motion import active,sheet,position
+        motion=active(c,app.project.profile)
+        if motion:width,height=sheet(c,path);x,y=position(c)
+        else:
+            x,y=card_image(c,path,app.project.team_logos,app.project.profile)
+            with Image.open(path) as im:width,height=im.size
+        meta.write_text(json.dumps(dict(x=x,y=y,width=width,height=height,motion=motion)))
     result=json.loads(meta.read_text())
     return dict(**result,image=base64.b64encode(path.read_bytes()).decode())
 
