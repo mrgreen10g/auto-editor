@@ -12,12 +12,13 @@ LOCK=threading.Lock()
 VERSION=4
 
 def home():return preferences.location().parent/'local-ai'
-def enabled():return preferences.read().get('local_ai_enabled',False) is True
-def ready():return (home()/model_spec()['file']).is_file() and any((home()/'runtime').rglob('llama-server.exe'))
+def enabled():return configuration()['model']!='off' and preferences.read().get('local_ai_enabled',False) is True
+def ready():return configuration()['model']!='off' and (home()/model_spec()['file']).is_file() and any((home()/'runtime').rglob('llama-server.exe'))
 
 from .ai_download import download
 
 def install(cancel,log):
+    if configuration()['model']=='off':raise ValueError('Выбран режим «Без ИИ».')
     if os.name!='nt':raise ValueError('Автоустановка подготовлена для Windows x64.')
     if not LOCK.acquire(False):raise ValueError('Локальный ИИ уже занят.')
     try:
@@ -57,6 +58,7 @@ def valid_result(value):
 class Session:
     def __init__(self,cancel):self.cancel=cancel;self.proc=None;self.logfile=None;self.config=configuration();self.spec=model_spec(self.config)
     def __enter__(self):
+        if self.config['model']=='off':raise ValueError('Выбран режим «Без ИИ».')
         if not LOCK.acquire(False):raise ValueError('Локальный ИИ уже занят.')
         try:
             if not ready():raise ValueError('Установите локальный ИИ в настройках.')
@@ -109,7 +111,7 @@ class Session:
 
 def annotate(plan,cache,cancel,log,force=False):
     """Advisory pilot: do not resolve tasks, suppress warnings or change plans."""
-    if not force and not enabled():return
+    if configuration()['model']=='off' or (not force and not enabled()):return
     tasks=[t for t in plan.review_items if t.get('status')=='pending']
     if not tasks:return
     folder=Path(cache)/'local-ai';folder.mkdir(parents=True,exist_ok=True)

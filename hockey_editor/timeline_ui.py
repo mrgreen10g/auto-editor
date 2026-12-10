@@ -402,6 +402,14 @@ class TimelineEditor:
         if isinstance(event.widget,(tk.Text,tk.Entry,ttk.Entry,ttk.Combobox,tk.Spinbox,ttk.Spinbox)):return
         code=event.keycode;key=event.keysym.lower();ctrl=bool(event.state&4)
         if ctrl and (key=='z' or code==90):self.undo()
+        elif ctrl and (key=='c' or code==67):
+            if self.selected and self.selected[0] in ('card','insert'):self.clipboard=(self.selected[0],copy.deepcopy(self.item()));self.status.set('Элемент скопирован. Поставьте курсор и нажмите Ctrl+V.')
+        elif ctrl and (key=='v' or code==86):
+            if getattr(self,'clipboard',None):
+                try:
+                    from .timeline_clipboard import paste
+                    self.change(paste(self.plan,*self.clipboard,self.cursor))
+                except ValueError as e:self.status.set(str(e))
         elif ctrl and (key=='y' or code==89):self.redo()
         elif not ctrl and (key=='c' or code==67):self.tool.set('razor');self.canvas.configure(cursor='crosshair')
         elif not ctrl and (key=='v' or code==86):self.tool.set('cursor');self.canvas.configure(cursor='')
@@ -454,12 +462,21 @@ class TimelineEditor:
 
     def add_card(self):
         if self.busy:return
-        value=simpledialog.askstring('Новая плашка','Краткий текст:',parent=self.window)
-        if not value:return
-        plan=copy.deepcopy(self.plan);start=min(self.cursor,max(0,plan.duration-.3))
-        section=self.section_at(start);limit=section['end'] if section else plan.duration
-        plan.cards.append(Card(start,min(start+5,limit),'ИНФОРМАЦИЯ',value,review_id=uuid.uuid4().hex))
-        self.selected=('card',len(plan.cards)-1);self.change(plan)
+        from .mobile_editing import CARD_TYPES
+        w=tk.Toplevel(self.window);w.title('Новая плашка');w.transient(self.window);w.grab_set()
+        ttk.Label(w,text='Тип плашки').pack(padx=16,pady=8)
+        kind=ttk.Combobox(w,values=CARD_TYPES,state='readonly',width=35);kind.current(0);kind.pack(padx=16)
+        text=tk.Text(w,height=6,width=45);text.pack(padx=16,pady=8)
+        def add():
+            value=text.get('1.0','end').strip()
+            if not value:return
+            plan=copy.deepcopy(self.plan);start=min(self.cursor,max(0,plan.duration-.3))
+            section=self.section_at(start);limit=section['end'] if section else plan.duration
+            owner=section['block_id'] if section else self.project.blocks[self.index].uid
+            plan.cards.append(Card(start,min(start+5,limit),kind.get(),value,forecast_id=owner if kind.get()=='ПРОГНОЗ' else '',review_id=uuid.uuid4().hex))
+            self.selected=('card',len(plan.cards)-1)
+            if self.change(plan):w.destroy();self.window.grab_set()
+        ttk.Button(w,text='Добавить',command=add).pack(pady=12)
 
     def pick_clip(self,add=False):
         if self.busy:return

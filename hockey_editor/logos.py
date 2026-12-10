@@ -1,5 +1,6 @@
 """Exact filename/club aliases only; ambiguous files remain unassigned."""
 from pathlib import Path
+from difflib import SequenceMatcher
 from .team_names import compact,ru_identity,football_identity,RU,_matches,normalize
 from .graphics import block_teams
 
@@ -32,6 +33,10 @@ def assign(project):
     for name in dict.fromkeys(n for b in project.blocks for n in block_teams(b.title) if n):
         if name in project.team_logos:continue  # empty value is an explicit manual removal
         options=by_exact.get(compact(name),[]) or by_club.get(identity(name,project.profile),[])
+        if not options:
+            key=compact(name)
+            ranked=sorted([(SequenceMatcher(None,key,compact(f.stem)).ratio(),str(f)) for f in files if min(len(key),len(compact(f.stem)))>=6],reverse=True)
+            if ranked and ranked[0][0]>=.9 and (len(ranked)==1 or ranked[0][0]-ranked[1][0]>=.1):options=[ranked[0][1]]
         if len(options)==1:project.team_logos[name]=options[0]
         elif len(options)>1:warnings.append('Несколько логотипов для '+name+' — выберите вручную.')
     return warnings

@@ -7,7 +7,7 @@ from .timeline import Card,Insert,Plan,frame,parse_time
 from .editing import validate_plan,store_plan
 from . import drive_upload as storage
 
-CARD_TYPES=['СТАТИСТИКА','ВАЖНЫЙ ФАКТ','ВОПРОС ЗРИТЕЛЮ','ПРОГНОЗ','ОЖИДАЕМЫЙ СЧЁТ','УСЛОВИЯ ПРОГНОЗА','СОСТАВ КОМАНДЫ','РЕЗУЛЬТАТ ВСТРЕЧИ','РАЗБОР МАТЧА','КОЭФФИЦИЕНТ ИЗ РАЗБОРА']
+CARD_TYPES=['ИНФОРМАЦИЯ','СТАТИСТИКА','ВАЖНЫЙ ФАКТ','ВОПРОС ЗРИТЕЛЮ','ПРОГНОЗ','ОЖИДАЕМЫЙ СЧЁТ','УСЛОВИЯ ПРОГНОЗА','СОСТАВ КОМАНДЫ','РЕЗУЛЬТАТ ВСТРЕЧИ','РАЗБОР МАТЧА','КОЭФФИЦИЕНТ ИЗ РАЗБОРА']
 
 def card_type(card,title,owner,project):
     if title==card.title:return
@@ -181,12 +181,17 @@ class Editor:
                     card=Card(frame(parse_time(data['start'])),frame(parse_time(data['end'])),'ТЕЛЕГРАМ','Telegram',-1,source(app.project,data.get('asset')),frame(parse_time(data.get('source_in',0))))
                     validate(card);p.cards.append(card);label='Добавлена Telegram-вставка'
                 elif op=='add':
-                    p.cards.append(Card(frame(parse_time(data['start'])),frame(parse_time(data['end'])),'СТАТИСТИКА',str(data.get('text','Новая плашка'))));label='Добавлена плашка'
+                    card=Card(frame(parse_time(data['start'])),frame(parse_time(data['end'])),'ИНФОРМАЦИЯ',str(data.get('text','Новая плашка')))
+                    card_type(card,data.get('title','СТАТИСТИКА'),str(data.get('owner','')),app.project)
+                    p.cards.append(card);label='Добавлена плашка'
                 else:
                     kind,index=str(data['id']).split(':');items=p.cards if kind=='card' else p.inserts if kind=='insert' else [];i=int(index)
                     if not 0<=i<len(items):raise RemoteError('Элемент не найден. Обновите монтаж.')
                     item=items[i]
-                    if op=='split':
+                    if op=='duplicate':
+                        from .timeline_clipboard import paste
+                        p=paste(p,kind,item,parse_time(data['time']));label='Вставлена копия элемента'
+                    elif op=='split':
                         if kind!='insert':raise RemoteError('Разделение доступно для видео-вставок.')
                         t=frame(parse_time(data.get('time')))
                         if not item.start+.15<=t<=item.end-.15:raise RemoteError('Поставьте курсор внутри вставки, оставив хотя бы 0,15 секунды по краям.')

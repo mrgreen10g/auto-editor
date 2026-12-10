@@ -166,6 +166,8 @@ class Engine:
         plan=Plan(start,end,keep,lines,inserts,cards,list(warnings)+extra,duration,rotation)
         if len(parts)>1 or p.full_video or p.microphones:
             plan.media=media_ranges(p,plan,parts,self.cache,self.cancel,self.log)
+        from .ai_editor import analyze as ai_edit
+        ai_edit(plan,block,self.cache,self.cancel,self.log)
         from .review import attach,preserve_edits
         attach(plan,block,p)
         preserve_edits(p.blocks[self.index].edit_plan,plan)

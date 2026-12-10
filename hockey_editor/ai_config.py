@@ -3,6 +3,7 @@ import os
 from . import preferences
 
 MODELS={
+ 'off':dict(label='Без ИИ',file='',repo='',sha='off',disk=0,ram=0),
  'small':dict(label='Qwen3 1.7B · экономный',file='Qwen3-1.7B-Q4_K_M.gguf',repo='ggml-org/Qwen3-1.7B-GGUF',sha='d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5',disk=3,ram=3),
  'balanced':dict(label='Qwen3 4B · сбалансированный',file='Qwen3-4B-Q4_K_M.gguf',repo='Qwen/Qwen3-4B-GGUF',sha='7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5',disk=6,ram=6),
  'quality':dict(label='Qwen3 8B · повышенное качество',file='Qwen3-8B-Q4_K_M.gguf',repo='Qwen/Qwen3-8B-GGUF',sha='d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785',disk=12,ram=10),
