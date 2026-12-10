@@ -8,7 +8,7 @@ VERSION='football-motion-1'
 
 def active(card,profile):return profile=='uz_football' and card.visual.get('design')==VERSION and card.visual.get('source')==card.text
 
-def fullscreen(card):return card.visual.get('layout')=='full' and card.visual.get('design')==VERSION
+def fullscreen(card):return card.visual.get('layout')=='full' and card.visual.get('design')==VERSION and card.visual.get('source')==card.text
 
 def position(card):
  x,y=(0,0) if fullscreen(card) else (856 if card.visual.get('side')=='right' else 24,110)
