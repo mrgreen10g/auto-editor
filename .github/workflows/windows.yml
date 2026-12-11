@@ -58,6 +58,7 @@ jobs:
             build/gui-*.jpg
             build/gui-check.json
             build/ocr-check.json
+            build/football-*.png
           if-no-files-found: ignore
           retention-days: 14
 

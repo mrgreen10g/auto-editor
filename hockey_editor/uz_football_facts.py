@@ -57,6 +57,7 @@ def visual(text,title):
  if title!='EHTIMOL VA XAVF' and not re.search(r'qozona olma|gol ura olma|golni bekor|degani emas',t):
   pattern=r'(?P<n>\d+(?:[.,]\d+)?)\s*(?:(?:ta(?:dan|si)?|marta)\s*)?(?P<a>(?:(?:urilgan|o.tkazib yuborilgan|aniq|muhim|so.nggi|oxirgi)\s+)*)(?P<u>%|foiz\w*|gol\w*|ochko\w*|zarba\w*|g.alaba\w*|mag.lubiyat\w*|durang\w*|uchrashuv\w*|o.yin\w*|tur(?:da|dan|ni)?\b|o.rin\w*|daqiqa\w*)'
   for m in re.finditer(pattern,t):
+   if re.search(r'\d+\s+$',t[:m.start()]):continue  # Damaged ASR "10 1 ta gol" is not one goal.
    value=m['n'];unit=m['u'];context=t[max(0,m.start()-35):m.end()+30]
    label=('Gollar' if unit.startswith('gol') else 'Ochkolar' if unit.startswith('ochko') else 'Zarbalar' if unit.startswith('zarba') else 'G‘alabalar' if re.match('g.alaba',unit) else 'Mag‘lubiyatlar' if re.match('mag.lubiyat',unit) else 'Duranglar' if unit.startswith('durang') else 'Uchrashuvlar' if re.match('uchrashuv|o.yin',unit) else 'O‘rin' if re.match('o.rin',unit) else 'Daqiqa' if unit.startswith('daqiqa') else 'Tur')
    if unit=='%' or unit.startswith('foiz'):
@@ -82,6 +83,7 @@ def visual(text,title):
  for m in re.finditer(r"(\d+)\s*(?:ta\s*)?(?:o.yin|uchrashuv)\w*.{0,55}(?:g.alaba qozonmagan|g.alaba qozona olmagan)",t):
   items.extend([dict(value=m[1],label='Uchrashuvlar'),dict(value='0',label='G‘alabalar')])
  for m in re.finditer(r"(\d+)\s*[- ]?(?:inchi|nchi)\s+o.rin",t):items.append(dict(value=m[1],label='O‘rin'))
+ if title=='EHTIMOL VA XAVF' or re.search(r'\bagar\b|mumkin|ehtimol|qozona olma|yutgan emas',t):items=[]
  # Source sentence remains visible so owners, time windows and qualifiers survive.
  unique=list({(i['value'],i['label']):i for i in items}.values())[:6]
  formation=re.search(r'\b([3-5])[-–]([2-5])[-–]([1-3])\b',source) if re.search(r'sxema|taktik|joylash',t) else None
@@ -135,32 +137,8 @@ def enrich(block,lines,cards):
 
 
 def editorial(cards,block):
- from .football_motion import VERSION
- from .graphics import block_teams
- teams=[x for x in block_teams(block.title) if x];last_full=-100;side=0;result=[];last_subject=''
- for c in sorted(cards,key=lambda x:x.start):
-  if not c.visual or c.visual.get('sport')!='football':result.append(c);continue
-  data=c.visual;source=data['source'];metrics=data.get('metrics',[])
-  # No paragraph fallback: uncertain/non-numeric prose stays in speech.
-  if not metrics and not data.get("formation") and not data.get("headline"):continue
-  owners=[t for t in teams if norm(t) in norm(source)]
-  if len(owners)>1 and not re.search(r'ikkala|har biri',norm(source)) and not all(m['label']=='Hisob' for m in metrics):continue
-  if not owners and not last_subject and not re.search(r'ikkala|har biri',norm(source)) and not all(m['label']=='Hisob' for m in metrics):continue
-  subject=' · '.join(owners) or last_subject or block.title
-  if len(owners)==1:last_subject=owners[0]
-  series=re.search(r"ketma.ket\s+(\d+)\s*(?:ta\s*)?(g.alaba|mag.lubiyat)",norm(source))
-  series=dict(count=int(series[1]),result='W' if series[2].startswith('g') else 'L') if series else None
-  comparable=len(metrics)==2 and (all('goll' in m['label'].lower() for m in metrics) or all(m['label'] in ('G‘alabalar','Mag‘lubiyatlar','Duranglar') for m in metrics))
-  full=(comparable or data.get('formation') or len(metrics)>=3 or series and series['count']>=4) and c.end-c.start>=3 and c.start-last_full>=25
-  if full:last_full=c.start
-  data.update(design=VERSION,layout='full' if full else 'side',side='left' if side%2==0 else 'right',subject=subject,series=series,comparable=comparable)
-  side+=1
-  if not full and len(metrics)==2 and all(m['label'] not in ('Uchrashuvlar','Tur') for m in metrics):
-   import copy
-   for j,metric in enumerate(metrics):
-    part=copy.deepcopy(c);part.visual['metrics']=[metric];part.visual['side']='left' if j==0 else 'right';result.append(part)
-  else:result.append(c)
- return result
+ from .football_editorial import decorate
+ return decorate(cards,block)
 
 
 def speech_visuals(plan,block,cache):

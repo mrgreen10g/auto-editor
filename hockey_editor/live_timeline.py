@@ -23,7 +23,7 @@ def request_key(project, plan):
     paths={m['path'] for m in media_rows(project,plan)} | {v.path for v in plan.inserts} | {c.asset for c in plan.cards if c.asset}
     paths.update(p for p in [project.music,*project.team_logos.values()] if p)
     data=plan.to_dict()
-    for key in ('video_cuts','warnings','review_items','edit_baseline','input_key'):data.pop(key,None)
+    for key in ('video_cuts','warnings','review_items','edit_baseline','input_key','football_cards_revision'):data.pop(key,None)
     return digest([VERSION,project.profile,asdict(project.settings),project.host_framing,
                    data,[identity(p) for p in sorted(paths)]])
 

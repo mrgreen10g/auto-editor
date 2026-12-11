@@ -15,7 +15,7 @@ def base_plan(plan):
 def base_key(plan,project=None):
     data=base_plan(plan).to_dict()
     # These annotations don't alter video or audio.
-    for key in ('review_items','edit_baseline','input_key','warnings','lines'):data.pop(key,None)
+    for key in ('review_items','edit_baseline','input_key','warnings','lines','football_cards_revision'):data.pop(key,None)
     for c in data['cards']:
         for key in ('review_id','review_reason','forecast_id','line'):c.pop(key,None)
     from .subtitles import enabled as subtitles_enabled

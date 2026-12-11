@@ -172,9 +172,13 @@ class Engine:
             from .uz_football_facts import editorial,speech_visuals
             speech_visuals(plan,block,self.cache)
             plan.cards=editorial(plan.cards,block)
+            from .football_editorial import REVISION
+            plan.football_cards_revision=REVISION
         from .review import attach,preserve_edits
         attach(plan,block,p)
         preserve_edits(p.blocks[self.index].edit_plan,plan)
+        if p.profile=='uz_football' and p.settings.informative_cards:
+            self.log(f'Информационные плашки на дорожке: {sum(bool(c.visual) for c in plan.cards)}; полноэкранные: {sum(c.visual.get("layout")=="full" for c in plan.cards)}.')
         from .insert_limit import apply
         apply(plan,p.settings.insert_frequency)
         from .local_ai import annotate

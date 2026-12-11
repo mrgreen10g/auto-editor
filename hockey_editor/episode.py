@@ -42,7 +42,8 @@ def episode_key(project):
 
 def saved_episode(project):
     if project.episode_plan and project.episode_key==episode_key(project):
-        return validate_plan(Plan.from_dict(copy.deepcopy(project.episode_plan)))
+        from .football_editorial import restore
+        return validate_plan(restore(Plan.from_dict(copy.deepcopy(project.episode_plan)),project))
     return None
 
 
@@ -148,6 +149,7 @@ def combine(project,plans):
         cursor=frame(cursor+p.duration)
     result=Plan(0,max(p.source_end for p in plans),keep,lines,inserts,cards,warnings,cursor,plans[0].rotation,sections,media)
     result.review_items=review_items;result.edit_baseline=baseline;result.video_cuts=video_cuts
+    result.football_cards_revision=min((p.football_cards_revision for p in plans),default=0)
     return validate_plan(result)
 
 
@@ -187,6 +189,7 @@ def store_episode(project,plan):
         part=Plan(s['source_start'],s['source_end'],s['keep'],lines,local(plan.inserts),local(plan.cards,True),[],
                   frame(s['end']-s['start']),s['rotation'],[],slice_media(plan.media,s['start'],s['end']) if plan.media else [])
         part.video_cuts=[frame(t-s['start']) for t in plan.video_cuts if s['start']<t<s['end']]
+        part.football_cards_revision=plan.football_cards_revision
         part.input_key=s.get('input_key','')
         from .review import section_metadata
         section_metadata(plan,part,s)

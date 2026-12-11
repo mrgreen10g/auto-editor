@@ -36,6 +36,41 @@ def check(profile='ru_football'):
   info=probe(out);assert info['audio'] and abs(info['duration']-4)<.1,info
   graph=(cache/'final-filter.txt').read_text();assert '[fxaudio]' in graph and 'overlay=' in graph
   print('INFORMATIONAL EXPORT OK')
+
+def check_uz_motion(presenter):
+ from hockey_editor.uz_football_facts import enrich as uz_enrich,editorial
+ from hockey_editor.timeline import Card
+ from hockey_editor.live_cards import LiveCards
+ from PIL import Image,ImageChops
+ with tempfile.TemporaryDirectory() as tmp:
+  root=Path(tmp);source=root/'source.mp4'
+  run(['-y','-f','lavfi','-i','color=c=gray:s=1280x720:r=30:d=8','-f','lavfi','-i','sine=frequency=220:sample_rate=48000:duration=8','-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-c:a','aac',source])
+  texts=["Portugaliya ketma-ket 5 g'alaba qozongan.","Uels 9 ochko olgan."]
+  block=Block(title='Portugaliya — Uels',script=' '.join(texts),sport='football',language='uz')
+  p=Project(host=str(source),profile='uz_football',presenter=presenter,blocks=[block],settings=Settings(auto_rotate=False,color=False,denoise=False,zoom=False,wobble=False))
+  lines=[Line(texts[0],.4,3.8),Line(texts[1],4.2,7.8)]
+  cards=editorial(uz_enrich(block,lines,[]),block)
+  assert len(cards)==2 and cards[0].visual['layout']=='full' and cards[1].visual['layout']=='side'
+  plan=Plan(0,8,[(0,8)],lines,[],cards,[],8)
+  small=Card(.4,3.8,'ИНФОРМАЦИЯ','SHOULD NOT APPEAR');plan.cards.append(small)
+  out=root/'result.mp4';Engine(p,0,root/'cache',threading.Event()).render(plan,out,draft=True)
+  assert abs(probe(out)['duration']-8)<.1
+  build=Path('build');build.mkdir(exist_ok=True)
+  live=LiveCards(p,root/'live')
+  for t,label in [(1.5,'full'),(5.5,'side')]:
+   png=build/f'football-{presenter}-{label}.png'
+   run(['-y','-ss',t,'-i',out,'-frames:v','1',png])
+   with Image.open(png) as im:rendered=im.convert('RGB')
+   preview=live.compose(Image.new('RGB',rendered.size,(128,128,128)),t,plan)
+   # Compare graphics areas with export after animation completes. Compression
+   # is lossy, so measure mean pixel error rather than exact equality.
+   sx,sy=rendered.width/1280,rendered.height/720
+   box=(0,0,rendered.width,rendered.height) if label=='full' else tuple(round(v*s) for v,s in zip((856,110,1256,450),(sx,sy,sx,sy)))
+   from PIL import ImageStat
+   error=sum(ImageStat.Stat(ImageChops.difference(rendered.crop(box),preview.crop(box))).mean)/3
+   assert error<12,(presenter,label,error)
+  print('UZ FOOTBALL PREVIEW/EXPORT OK',presenter)
+
 if __name__=='__main__':
  check()
  check('ru_football_shorts')
@@ -45,3 +80,5 @@ if __name__=='__main__':
 
  check('uz_combat')
  check('uz_combat_shorts')
+ check_uz_motion('sardor')
+ check_uz_motion('said')

@@ -60,6 +60,7 @@ class Plan:
     edit_baseline: dict = field(default_factory=dict)
     input_key: str = ""
     video_cuts: list = field(default_factory=list)
+    football_cards_revision: int = 0
 
     def to_dict(self): return asdict(self)
     @classmethod

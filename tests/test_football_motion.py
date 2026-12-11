@@ -17,11 +17,12 @@ class FootballMotionTests(unittest.TestCase):
  def test_motion_and_fullscreen(self):
   c=self.card();self.assertEqual(frame(c).size,(1280,720));self.assertNotEqual(frame(c,0).tobytes(),frame(c,1).tobytes())
   self.assertTrue(hidden(Card(0,4,'X','Y'),2,[c]));self.assertFalse(hidden(c,2,[c]))
- def test_no_prose_fallback_and_no_mixed_team_statistics(self):
+ def test_prose_and_mixed_team_statistics_are_not_deleted(self):
   c=Card(0,4,'X','Portugaliya yaxshi jamoa.',visual=visual('Portugaliya yaxshi jamoa.','X'))
-  self.assertFalse(editorial([c],Block(title='Portugaliya — Uels')))
+  self.assertEqual(len(editorial([c],Block(title='Portugaliya — Uels'))),1)
   text='Portugaliya 5 gol urgan. Uels 2 ochko olgan.'
-  self.assertFalse(editorial([Card(0,4,'X',text,visual=visual(text,'X'))],Block(title='Portugaliya — Uels')))
+  cards=editorial([Card(0,4,'X',text,visual=visual(text,'X'))],Block(title='Portugaliya — Uels'))
+  self.assertEqual(len(cards),1);self.assertFalse(cards[0].visual['metrics']);self.assertIn('Uels',cards[0].visual['summary'])
  def test_formation_only_when_explicit_and_valid(self):
   self.assertEqual(visual('Taktik sxema 4-3-3.','TAKTIKA')['formation'],[4,3,3])
   self.assertFalse(visual('Hisob 4-3-3.','X')['formation'])

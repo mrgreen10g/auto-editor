@@ -127,6 +127,7 @@ def store_plan(project,index,plan):
 def saved_plan(project,index):
     block=project.blocks[index]
     if block.edit_plan and block.edit_key==project_edit_key(project,index):
-        return validate_plan(Plan.from_dict(copy.deepcopy(block.edit_plan)))
+        from .football_editorial import restore
+        return validate_plan(restore(Plan.from_dict(copy.deepcopy(block.edit_plan)),project,block))
     return None
 
