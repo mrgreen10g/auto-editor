@@ -322,17 +322,22 @@ class Engine:
                 from .football_motion import sequence,position,FPS,FRAMES
                 image=sequence(card,self.cache)/'%02d.png';x,y=position(card)
                 args+=['-framerate',str(FPS),'-i',image]
-                filt=f'format=rgba,tpad=stop_mode=clone:stop_duration={length:.6f},trim=duration={length:.6f},setpts=PTS-STARTPTS'
+                # Resample *before* applying the 30 fps timeline offset. A 15 fps
+                # PTS otherwise truncates odd-frame starts and exposes the host
+                # one or two frames before the end of full-screen scenes.
+                filt=f'format=rgba,tpad=stop_mode=clone:stop_duration={length:.6f},fps=30,trim=duration={length+.1:.6f},setpts=PTS-STARTPTS'
             else:
                 image=self.cache/f'card-{i}.png';x,y=card_image(card,image,p.team_logos,p.profile)
                 args+=['-loop','1','-framerate','30','-i',image]
-                filt=f'trim=duration={length:.6f},setpts=PTS-STARTPTS,format=rgba'
+                hold=length+.1 if is_motion(card,p.profile) else length
+                filt=f'trim=duration={hold:.6f},setpts=PTS-STARTPTS,format=rgba'
             edge=min(.35 if shorts and card.asset else .25,length/3)
             divider=card.title in ('СМЕНА МАТЧА','ИТОГИ ВЫПУСКА') or __import__('hockey_editor.football_motion',fromlist=['fullscreen']).fullscreen(card)
             animate=not is_motion(card,p.profile) and (s.transitions if divider or (shorts and card.asset) else s.animate_cards) and card.title!='ПОДПИСКА'
             if animate:filt+=f',fade=t=in:d={edge:.6f}:alpha=1,fade=t=out:st={length-edge:.6f}:d={edge:.6f}:alpha=1'
             if s.wobble and not is_motion(card,p.profile) and not divider and card.title!='ПОДПИСКА' and not (shorts and card.asset):filt+=f",rotate='0.00349*sin(2*PI*t/4+{i})':ow=iw:oh=ih:c=none"
-            fl.append(f'[{inputs}:v]{filt},setpts=PTS+{card.start:.6f}/TB[card{i}]');inputs+=1
+            offset=str(round(card.start*30)) if is_motion(card,p.profile) else f'{card.start:.6f}/TB'
+            fl.append(f'[{inputs}:v]{filt},setpts=PTS+{offset}[card{i}]');inputs+=1
             xpos=str(x);ypos=str(y)
             if shorts and not card.asset and card.title!='РАЗБОР МАТЧА' and split_spans:
                 from PIL import Image
@@ -346,7 +351,11 @@ class Engine:
             if animate and divider:xpos+=f'+1280*pow(max(0,1-(t-{card.start:.6f})/{edge:.6f}),2)'
             enabled=f'gte(t,{card.start:.6f})*lt(t,{card.end:.6f})'
             from .football_motion import fullscreen
-            if not fullscreen(card):enabled+=''.join(f'*not(gte(t,{c.start:.6f})*lt(t,{c.end:.6f}))' for c in plan.cards if fullscreen(c))
+            def on_air(c):
+                # Compare frame indices, not rounded decimal timestamps.
+                return f'gte(round(t*30),{round(c.start*30)})*lt(round(t*30),{round(c.end*30)})'
+            if is_motion(card,p.profile):enabled=on_air(card)
+            if not fullscreen(card):enabled+=''.join(f'*not({on_air(c)})' for c in plan.cards if fullscreen(c))
             if card.title=='РАЗБОР МАТЧА':
                 enabled+=''.join(f'*not(between(t,{c.start:.6f},{c.end+tail:.6f}))' for c,tail,_,_ in game_transitions(plan))
             nv=f'panel{i}';fl.append(f"[{v}][card{i}]overlay=x='{xpos}':y='{ypos}':eof_action=pass:repeatlast=0:enable='{enabled}'[{nv}]");v=nv

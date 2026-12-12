@@ -105,3 +105,25 @@ class FootballBroadcastTests(unittest.TestCase):
         data=q.to_dict()
         remove_old_subtitles(data)
         self.assertIn('fixture.mp4',[row['asset'] for row in data['cards']])
+
+    def test_every_frame_of_odd_frame_divider_hides_the_host(self):
+        import tempfile,threading,cv2
+        from pathlib import Path
+        from hockey_editor.engine import Engine
+        from hockey_editor.media import run
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);host=root/'source.mp4';out=root/'out.mp4'
+            run(['-y','-f','lavfi','-i','color=red:s=640x360:r=30:d=3','-f','lavfi','-i','sine=frequency=340:duration=3',
+                 '-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-c:a','aac',host])
+            self.p.host=str(host);self.p.settings.auto_rotate=False;self.p.settings.zoom=False
+            self.b.script='Rovers va United bugungi futbol uchrashuviga tayyorlanmoqda.'
+            title=Card(19/30,43/30,'СМЕНА МАТЧА',self.b.title)
+            plan=Plan(0,3,[(0,3)],[Line('ok',0,3)],[],[title],[],3)
+            Engine(self.p,0,root/'cache',threading.Event()).render(plan,out,draft=True)
+            cap=cv2.VideoCapture(str(out))
+            try:
+                for i in range(50):
+                    ok,im=cap.read()
+                    self.assertTrue(ok)
+                    self.assertEqual(bool(im[:,:,2].mean()<140),19<=i<43,i)
+            finally:cap.release()
