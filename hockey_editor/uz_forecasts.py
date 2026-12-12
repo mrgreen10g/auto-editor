@@ -233,3 +233,23 @@ def missing_forecast(segments,lo,hi,owner,occupied=()):
     return dict(start=a,end=z,text=' '.join(w['word'] for w in selected),words=selected,
                 needs_review=True,forecast_id=owner.uid,
                 review_reason='Не удалось уверенно распознать эту ставку: '+owner.title+'. Проверьте текст и время только этой плашки.')
+
+
+def uncertain_double_recap(segments,lo,hi,owner,reference,index,occupied):
+    """Only for damaged 1X/X2 speech in recaps. Never auto-approve a guess."""
+    from .graphics import block_teams
+    expected=features(reference)
+    if expected['chance'] not in ('1x','x2') or expected['total'] or expected['advance']:return None
+    team=block_teams(owner.title)[0 if expected['chance']=='1x' else 1]
+    matches=[]
+    for words in clauses(segments,lo,hi):
+        a,b=words[0]['start'],words[-1]['end']
+        if not .5<=b-a<=9 or any(a<y and b>x for x,y in occupied):continue
+        text=' '.join(w['word'].strip() for w in words)
+        f=features(text)
+        if f['ordinal']!=index or f['winner'] or f['chance'] or f['total'] or f['advance']:continue
+        if not re.search(r"\bma[gq]?[' ]?lub(?:i|bo)?mi[y]?di\b",norm(text)):continue
+        if not any(h[2]>=.85 for h in active_name_hits(team,words)):continue
+        matches.append(dict(start=a,end=b,text=text,needs_review=True,
+            review_reason='В повторе распознаны номер и команда. Проверьте условие двойного шанса.'))
+    return matches[0] if len(matches)==1 else None

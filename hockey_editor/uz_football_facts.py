@@ -136,9 +136,9 @@ def enrich(block,lines,cards):
  return sorted([c for c in result if c.end-c.start>=.15],key=lambda c:c.start)
 
 
-def editorial(cards,block,lines=None):
+def editorial(cards,block,lines=None,fixtures=()):
  from .football_editorial import decorate
- return decorate(cards,block,lines)
+ return decorate(cards,block,lines,fixtures)
 
 
 def speech_visuals(plan,block,cache):

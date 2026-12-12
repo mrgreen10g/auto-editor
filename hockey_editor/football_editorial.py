@@ -26,12 +26,13 @@ def concise(source, limit=110):
     return text[:limit-1].rsplit(' ',1)[0].rstrip(' ,')+'…',True
 
 
-def decorate(cards,block,lines=None):
+def decorate(cards,block,lines=None,fixtures=()):
     from .football_motion import VERSION
     from .graphics import block_teams
     from .football_story import (facts,clean,collect,topic,matches,CAUTION,FORM,
         GF,GA,GAMES,WIN,LOSS,DRAW,PTS,RANK)
     teams=[t for t in block_teams(block.title) if t]
+    if block.kind!='analysis' and fixtures:teams=list(dict.fromkeys(t for name in fixtures for t in block_teams(name) if t))
     if lines is not None:cards=collect(block,lines,cards)
     result=[];last_full=-100
     for original in sorted(cards,key=lambda c:c.start):
@@ -64,9 +65,15 @@ def decorate(cards,block,lines=None):
         data.update(design=VERSION,editor_revision=REVISION,layout='side',side='right',
                     subject=owner,summary=summary,headline=headline,series=series,
                     diagram=diagram,metrics=metrics,period='',scene='fact')
+        if len(owners)>2:
+            metrics=[];data.update(metrics=[],series=None);series=None
+            c.review_reason=c.review_reason or 'Упомянуты несколько матчей. Проверьте принадлежность чисел.'
         if len(owners)==2 and metrics and not all(m['label']=='Hisob' for m in metrics):
             a,b=owners
-            left=facts(raw[a[0]:b[0]],c.title);right=facts(raw[b[0]:],c.title)
+            left_text=raw[a[0]:b[0]];right_text=raw[b[0]:]
+            if re.search(r"o.rin",right_text) and re.search(r"(?:inchi|nchi)\W*$",left_text):
+                left_text=left_text.rstrip(' ,“–—')+' o‘rin'
+            left=facts(left_text,c.title);right=facts(right_text,c.title)
             common={m['label'] for m in left}&{m['label'] for m in right}
             # Two clubs cannot occupy the same table position. A dropped tens
             # word is common in speech. Keep corroborated points separately.
@@ -74,10 +81,13 @@ def decorate(cards,block,lines=None):
                 common.discard(RANK)
                 c.review_reason=c.review_reason or 'У двух команд распознано одно и то же место. Позиции скрыты до проверки.'
             common-= {GAMES,'Daqiqa','Tur','Hisob','Ochkolar farqi'}
-            if common and not hypothetical and not data.get('results'):
+            two_topics=(block.kind!='analysis' and len(left)>=2 and len(right)>=2
+                        and not any(m['label']==RANK for m in left+right))
+            if (common or two_topics) and not hypothetical and not data.get('results'):
                 for side,team,values in [('left',a[2],left),('right',b[2],right)]:
                     item=copy.deepcopy(c)
-                    item.visual.update(side=side,subject=team,metrics=[m for m in values if m['label'] in common][:3],scene='comparison')
+                    shown=values if two_topics else [m for m in values if m['label'] in common]
+                    item.visual.update(side=side,subject=team,metrics=shown[:3],scene='comparison',series=None)
                     result.append(item)
                 continue
             metrics=[];data.update(metrics=[],series=None);series=None
@@ -160,7 +170,8 @@ def restore(plan,project,block=None):
         offset=section['line_start'];lines=copy.deepcopy(plan.lines[offset:offset+section['line_count']])
         for i,line in enumerate(lines):
             if offset+i in blocked:line.text=''
-        for c in decorate(enrich(b,lines,[]),b,lines):
+        fixtures=[blk.title for blk in project.blocks if blk.kind=='analysis']
+        for c in decorate(enrich(b,lines,[]),b,lines,fixtures):
             c.line+=offset
             ident=plan.lines[c.line].review_id or str(c.line)
             c.review_id=hashlib.sha256(f'football-v3:{b.uid}:{ident}:{c.visual.get("side")}'.encode()).hexdigest()[:20]

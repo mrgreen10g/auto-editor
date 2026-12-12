@@ -57,9 +57,10 @@ def clean(text):
     s=re.sub(r"\bo'tqaz(?!ma)\w*","o'tkazgan",s)
     s=re.sub(r"\bg[o‘']+'?l\b","gol",s)
     s=re.sub(r"\b(ikki|uch|bir|to'rt|besh|nol)\s*[-— ]\s*(ikki|uch|bir|to'rt|besh|nol)(?=\s+hisob)",lambda m:digits(m[1])+':'+digits(m[2]),s)
+    s=re.sub(r"(?<=liga )uchashuv","uchrashuv",s)
     s=digits(s)
     s=re.sub(r'(\d+)\s*[-—.]\s*(?=o.rin|tur\b|daqiqa|ta\b)',r'\1 ',s)
-    s=re.sub(r"(\d+) (?:ta )?(?:liga |o'zaro )?(?:bahs|match)\w*",r"\1 ta uchrashuv",s)
+    s=re.sub(r"(\d+) (?:ta )?(?:liga |o'zaro )?(?:bahs|match|uchrashuv)\w*",r"\1 ta uchrashuv",s)
     s=re.sub(r'(\d+) (?:ta )?(?:javobsiz|ham) gol',r'\1 ta gol',s)
     s=re.sub(r"o'tkazilgan gol","o'tkazib yuborilgan gol",s)
     s=re.sub(r"gol(?:ni)? o'tkaz(?:gan|ilgan|di|ib)\w*","gol o'tkazib",s)
@@ -117,6 +118,12 @@ def matches(teams,text):
                 if len(key)<5:continue
                 choices=[t for t in teams if t and similar(t,[key])]
                 if choices==[team]:hits=[m.span()];break
+            if not hits and len(_key(team))>8:
+                parts=list(re.finditer(r"[\w'‘’]+",text))
+                for one,two in zip(parts,parts[1:]):
+                    pieces=_key(one[0]+two[0])
+                    if abs(len(pieces)-len(_key(team)))<=2 and SequenceMatcher(None,pieces,_key(team)).ratio()>=.84:
+                        hits=[(one.start(),two.end())];break
         if hits:
             a,b=hits[0]
             direct=re.search(r"(?<!\w)"+re.escape(team)+r"(?!\w)",text,re.I)
@@ -173,7 +180,19 @@ def anchored_runs(block,lines):
 def collect(block,lines,cards):
     """Extend rather than replace timed, manually protected and AI-selected cues."""
     runs=anchored_runs(block,lines)
-    result=list(cards)
+    # Old generic "statistics" cards may be script navigation ("we will
+    # discuss two predictions"). It contains no visual statistic.
+    result=[]
+    for card in cards:
+        if (card.title=='СТАТИСТИКА' and not card.visual and not card.asset
+                and 0<=card.line<len(lines) and str(card.line) not in block.card_overrides
+                and card.text==lines[card.line].text and not card.review_id):
+            if re.search(r'prognoz|telegram',norm(card.text)):continue
+            kind=classify(card.text) or 'O‘YIN STATISTIKASI'
+            if not facts(card.text,kind):continue
+            card=copy.deepcopy(card)
+            card.visual=visual(card.text,kind);card.visual['source']=card.text
+        result.append(card)
     for i,line in enumerate(lines):
         if line.end-line.start<.5 or not line.text or str(i) in block.card_overrides:continue
         existing=[c for c in result if c.line==i]

@@ -156,7 +156,23 @@ def intro_sequence_spans(blocks, words):
     if len(blocks)<2:return None
     choices=[]
     for block in blocks:
-        spans=list(dict.fromkeys((words[a]['start'],words[z]['end']) for a,z in pair_hits(block.title,words)))
+        hits=pair_hits(block.title,words)
+        # When one club is clear and the other follows immediately with a
+        # small phonetic mismatch, prefer the spoken list to a later statistic.
+        if block.sport=='football':
+            teams=block_teams(block.title)
+            for k,team in enumerate(teams):
+                other=teams[1-k]
+                if not team or len(token(other))<7:continue
+                for a,z,confidence in name_hits(team,words,teams):
+                    if confidence<.88:continue
+                    for j in (a-1,z+1):
+                        if not 0<=j<len(words):continue
+                        if .70<=similar(other,words[j]['word'])<.74 and any(
+                                re.match(r"birinchi|ikkinchi|uchinchi|keyingi",token(w['word']))
+                                for w in words[max(0,a-6):a]):
+                            hits.append((min(j,a),max(z,j)))
+        spans=list(dict.fromkeys((words[a]['start'],words[z]['end']) for a,z in hits))
         if not spans:return None
         choices.append(sorted(spans))
     chains=[]
@@ -167,7 +183,7 @@ def intro_sequence_spans(blocks, words):
             if not later:break
             chain.append(min(later,key=lambda span:(span[0],span[1])))
         if len(chain)==len(blocks):chains.append(chain)
-    return min(chains,key=lambda chain:chain[-1][1]-chain[0][0]) if chains else None
+    return min(chains,key=lambda chain:chain[-1][1]-chain[0][0]+sum(z-a for a,z in chain)) if chains else None
 
 
 def telegram_spans(words):
@@ -408,7 +424,11 @@ def _prepare(project,segments):
                         a,z,_=max(single,key=lambda hit:hit[2]);matched.append((subset[a]['start'],subset[min(len(subset)-1,z+2)]['end']))
                     else:matched.append(None)
                     uncertain.add(owner.title)
-            if sequence is not None:matched=sequence
+            if sequence is not None:
+                matched=sequence
+                for owner,span in zip(project.blocks,matched):
+                    if not any((subset[a]['start'],subset[z]['end'])==span for a,z in pair_hits(owner.title,subset)):
+                        uncertain.add(owner.title)
             for j,owner in enumerate(project.blocks):
                 span=matched[j]
                 if span is None:
@@ -459,7 +479,10 @@ def _prepare(project,segments):
             occupied=[(v['start'],v['end']) for v in recap if v]+[(a,z) for a,z in tg if lo<=a<hi]
             for owner,s in zip(owners,recap):
                 if s is None:
-                    s=missing_forecast(segments,lo,hi,owner,occupied)
+                    if project.profile=='uz_football':
+                        from .uz_forecasts import uncertain_double_recap
+                        s=uncertain_double_recap(segments,lo,hi,owner,picks[owner.uid],owners.index(owner),occupied)
+                    if s is None:s=missing_forecast(segments,lo,hi,owner,occupied)
                     if s is None:continue  # framing_draft supplies only this missing pick
                     occupied.append((s['start'],s['end']))
                     forecast_reasons[(s['start'],s['end'])]=s['review_reason']

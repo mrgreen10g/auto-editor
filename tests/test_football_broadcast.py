@@ -69,3 +69,24 @@ class FootballBroadcastTests(unittest.TestCase):
     def test_explicit_summary_cue(self):
         self.assertTrue(spoken_summary('Do‘stlar, bugun ikkita prognozimiz quyidagicha'))
         self.assertFalse(spoken_summary('Bugun ikkita prognozimiz bor.'))
+
+    def test_intro_never_pools_different_clubs(self):
+        intro=Block(kind='intro',title='Boshlanish',language='uz',sport='football')
+        lines=[Line("Rovers 14 liga uchrashuvda 40 ta gol urgan, United esa so‘nggi beshta o‘yinda g‘alaba qozonolmadi.",0,5)]
+        panels=editorial(enrich(intro,lines,[]),intro,lines,[self.b.title])
+        self.assertEqual([(c.visual['subject'],[m['value'] for m in c.visual['metrics']]) for c in panels],
+                         [('Rovers',['14','40']),('United',['5','0'])])
+    def test_no_script_navigation_card(self):
+        line=Line("Bugun ikkita prognozimiz va statistikani ko‘ramiz.",0,5)
+        plain=Card(0,5,'СТАТИСТИКА',line.text,line=0)
+        self.assertEqual(editorial([plain],self.b,[line]),[])
+        self.b.card_overrides['0']=plain.text
+        self.assertEqual(editorial([plain],self.b,[line]),[plain])
+    def test_damaged_double_chance_is_review_only(self):
+        from hockey_editor.uz_forecasts import uncertain_double_recap
+        words=[dict(start=i,end=i+1,word=w) for i,w in enumerate("Ikkinchisi esa United Rovers ma’lubimiydi.".split())]
+        args=([dict(words=words)],0,5,self.b,'1X — ROVERS MAG‘LUB BO‘LMAYDI')
+        row=uncertain_double_recap(*args,1,[])
+        self.assertTrue(row['needs_review'])
+        self.assertIsNone(uncertain_double_recap(*args,0,[]))
+        self.assertIsNone(uncertain_double_recap(*args,1,[(4,6)]))

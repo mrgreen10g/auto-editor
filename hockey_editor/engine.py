@@ -171,7 +171,7 @@ class Engine:
         if p.profile=='uz_football' and p.settings.informative_cards:
             from .uz_football_facts import editorial,speech_visuals
             speech_visuals(plan,block,self.cache)
-            plan.cards=editorial(plan.cards,block,plan.lines)
+            plan.cards=editorial(plan.cards,block,plan.lines,[b.title for b in p.blocks if b.kind=='analysis'])
             from .football_editorial import REVISION
             plan.football_cards_revision=REVISION
             from .football_tracking import track
