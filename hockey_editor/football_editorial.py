@@ -2,7 +2,7 @@
 import copy
 import re
 
-REVISION = 2
+REVISION = 3
 
 
 def concise(source, limit=110):
@@ -26,59 +26,98 @@ def concise(source, limit=110):
     return text[:limit-1].rsplit(' ',1)[0].rstrip(' ,')+'…',True
 
 
-def decorate(cards,block):
+def decorate(cards,block,lines=None):
     from .football_motion import VERSION
     from .graphics import block_teams
-    from .team_names import football_positions
-    from .uz_football_facts import norm
+    from .football_story import (facts,clean,collect,topic,matches,CAUTION,FORM,
+        GF,GA,GAMES,WIN,LOSS,DRAW,PTS,RANK)
     teams=[t for t in block_teams(block.title) if t]
-    result=[];side=0;last_full=-100
+    if lines is not None:cards=collect(block,lines,cards)
+    result=[];last_full=-100
     for original in sorted(cards,key=lambda c:c.start):
-        if not original.visual or original.visual.get('sport')!='football' or original.asset:
+        if (original.asset or original.visual.get('sport')!='football'
+                or original.visual.get('source')!=original.text):
             result.append(original);continue
-        if original.visual.get('source')!=original.text:
-            result.append(original);continue  # User-edited text is not stale evidence.
-        c=copy.deepcopy(original);data=c.visual;source=data['source']
-        owners=[t for t in teams if football_positions(t,source,teams)]
+        c=copy.deepcopy(original);data=c.visual;source=c.text
+        # Always parse intact speech when available. Pre-normalised digits lose
+        # ordinals and can collapse multiword Uzbek numbers.
+        raw=lines[c.line].text if lines is not None and 0<=c.line<len(lines) else source
+        if data.get('speech'):raw=data['speech']
+        t=clean(raw);hypothetical=bool(re.search(CAUTION,t))
         summary,clipped=concise(source)
-        # A mention is not an owner ("against Liverpool"). Never inherit the
-        # previous team's identity into a new sentence, particularly after ASR gaps.
+        headline,diagram=topic(raw,c.title,data.get('focus',''))
+        owners=matches(teams,raw)
         owner=''
         if len(owners)==1:
-            hits=football_positions(owners[0],source,teams)
-            a,z=hits[0]
-            if a<14 and not re.match(r'\s+qarshi',norm(source[z:])):owner=owners[0]
-        metrics=data.get('metrics',[])
-        ambiguous=len(owners)>1 and metrics and not all(m['label']=='Hisob' for m in metrics)
-        # Mixed-team prose stays as a compact source statement. A chart assigning
-        # every number to both clubs would be false. Do not delete the whole card.
-        if ambiguous:
-            data['metrics']=[];metrics=[]
-            c.review_reason=c.review_reason or 'В одной фразе несколько команд: сохранена краткая цитата. Проверьте разделение статистики.'
-        if clipped:
-            c.review_reason=c.review_reason or 'Длинная распознанная фраза сокращена многоточием. Уточните краткую формулировку; исходный текст сохранён.'
-        # Hypothetical statements are never rendered as actual results, including
-        # the ordinal/series extractors that run after the basic metric parser.
-        hypothetical=bool(re.search(r'\bagar\b|mumkin|ehtimol|kutil|degani emas',norm(source)))
-        if hypothetical:data['metrics']=[];metrics=[]
-        series=re.search(r"ketma.ket\s+(\d+)\s*(?:ta\s*)?(g.alaba|mag.lubiyat)",norm(source))
-        series=(dict(count=int(series[1]),result='W' if series[2].startswith('g') else 'L')
-                if series and not hypothetical and not ambiguous else None)
-        comparable=bool(owner) and len(metrics)==2 and (all('goll' in m['label'].lower() for m in metrics)
-                   or all(m['label'] in ('G‘alabalar','Mag‘lubiyatlar','Duranglar') for m in metrics))
-        full=bool((comparable or data.get('formation') or len(metrics)>=3
-                   or series and series['count']>=4) and c.end-c.start>=3 and c.start-last_full>=25)
-        if full:last_full=c.start
-        data.update(design=VERSION,editor_revision=REVISION,layout='full' if full else 'side',
-                    side='left' if side%2==0 else 'right',subject=owner,
-                    summary=summary,headline=summary,series=series,comparable=comparable)
-        side+=1
-        # Keep a sample size and its result together. Split independent metrics
-        # into opposite sides only when their shared ownership is explicit.
-        if not full and owner and len(metrics)==2 and all(m['label'] not in ('Uchrashuvlar','Tur','Daqiqa','Hisob') for m in metrics):
-            for j,metric in enumerate(metrics):
-                part=copy.deepcopy(c);part.visual['metrics']=[metric];part.visual['side']='left' if j==0 else 'right';result.append(part)
-        else:result.append(c)
+            a,z,name=owners[0]
+            if not re.match(r'\s+qarshi',raw[z:].lower()) and (
+                    a<15 or re.search(r"\b(?:demak|endi|demek)\b",t[:a])
+                    or re.match(r"\s+esa\b",raw[z:].lower())):owner=name
+        metrics=facts(raw,c.title)
+        if not metrics and not hypothetical and raw!=source and not re.search(r"olma|urmagan|emas|bekor",t):
+            metrics=facts(source,c.title)
+        series=None
+        if not hypothetical:
+            run=re.search(r"ketma.ket\s+(\d+)\s*(?:ta\s*)?(g.alaba|mag.lubiyat)",t)
+            if run and not re.search(r"qozonma|olma|emas",t):
+                series=dict(count=int(run[1]),result='W' if run[2].startswith('g') else 'L')
+        data.update(design=VERSION,editor_revision=REVISION,layout='side',side='right',
+                    subject=owner,summary=summary,headline=headline,series=series,
+                    diagram=diagram,metrics=metrics,period='',scene='fact')
+        if len(owners)==2 and metrics and not all(m['label']=='Hisob' for m in metrics):
+            a,b=owners
+            left=facts(raw[a[0]:b[0]],c.title);right=facts(raw[b[0]:],c.title)
+            common={m['label'] for m in left}&{m['label'] for m in right}
+            # Two clubs cannot occupy the same table position. A dropped tens
+            # word is common in speech. Keep corroborated points separately.
+            if RANK in common and [m['value'] for m in left if m['label']==RANK]==[m['value'] for m in right if m['label']==RANK]:
+                common.discard(RANK)
+                c.review_reason=c.review_reason or 'У двух команд распознано одно и то же место. Позиции скрыты до проверки.'
+            common-= {GAMES,'Daqiqa','Tur','Hisob','Ochkolar farqi'}
+            if common and not hypothetical and not data.get('results'):
+                for side,team,values in [('left',a[2],left),('right',b[2],right)]:
+                    item=copy.deepcopy(c)
+                    item.visual.update(side=side,subject=team,metrics=[m for m in values if m['label'] in common][:3],scene='comparison')
+                    result.append(item)
+                continue
+            metrics=[];data.update(metrics=[],series=None);series=None
+            c.review_reason=c.review_reason or 'Несколько команд и разные показатели. Проверьте разделение статистики.'
+        if clipped and not metrics:
+            c.review_reason=c.review_reason or 'Длинная фраза. Проверьте краткий заголовок по исходному тексту.'
+        if hypothetical:data.update(metrics=[],series=None,formation=[]);metrics=[]
+        if re.search(r"o.zaro",t):data['period']='O‘ZARO BAHSLAR'
+        if diagram and hypothetical:data['period']='EHTIMOLIY SSENARIY'
+        games=next((m for m in metrics if m['label']==GAMES),None)
+        if games and len(metrics)>1:
+            prefix='SO‘NGGI ' if re.search('so.ng|oxirgi',t) else ''
+            data['period']=(data['period']+'  ·  ' if data['period'] else '')+prefix+games['value']+' O‘YIN'
+            metrics=[m for m in metrics if m['label']!=GAMES];data['metrics']=metrics
+        if data.get('results'):
+            data.update(subject=data['run_team'],scene='results',metrics=[],period='',series=None)
+        elif data.get('formation') or (diagram and not metrics):data['scene']='pitch'
+        elif series or any(m['label'] in FORM for m in metrics):data['scene']='form'
+        elif any(m['label']=='Hisob' for m in metrics):data['scene']='score'
+        elif metrics:data['scene']='numbers'
+        if len({m['label'] for m in metrics})!=len(metrics) and not data.get('results'):
+            data.update(metrics=[],scene='fact',series=None)
+            c.review_reason=c.review_reason or 'В речи несколько значений одного показателя. Проверьте контекст.'
+        labels={m['label'] for m in data['metrics']}
+        data['comparable']=bool({GF,GA}<=labels or len(labels.intersection(FORM))>=2)
+        strong=(data['scene']=='results' or data.get('formation') or data['comparable']
+                or len(labels)>=3 or series and series['count']>=4 or {PTS,RANK}<=labels)
+        if (strong or data['scene']=='pitch' and diagram) and c.end-c.start>=2.05 and c.start-last_full>=(7 if strong else 14):
+            data['layout']='full';last_full=c.start
+        if data['scene']=='form' and len(labels.intersection(FORM))==2 and re.search(r"\d+ ta \w+ va \d+ ta",t) and not games:
+            # Missing pole of a three-outcome record: do not normalize two values to 100%.
+            data['comparable']=False
+        if lines is not None and not data.get('metrics') and data['scene']=='fact' and not data.get('series'):
+            # No generic duplicate title over the presenter. Retain the timed
+            # evidence in plan.lines, including the complete text for editing.
+            if (headline.casefold()==c.title.casefold() or headline=='Safardagi o‘yin') and len(lines)>8:continue
+        if lines is not None and len(lines)>8:
+            c.end=min(c.end,c.start+(6.4 if data['layout']=='full' else 4.7))
+            if data['scene']=='fact' and any(0<=c.start-x.start<14 and x.visual.get('headline')==headline for x in result):continue
+        result.append(c)
     return result
 
 
@@ -121,10 +160,10 @@ def restore(plan,project,block=None):
         offset=section['line_start'];lines=copy.deepcopy(plan.lines[offset:offset+section['line_count']])
         for i,line in enumerate(lines):
             if offset+i in blocked:line.text=''
-        for c in decorate(enrich(b,lines,[]),b):
+        for c in decorate(enrich(b,lines,[]),b,lines):
             c.line+=offset
             ident=plan.lines[c.line].review_id or str(c.line)
-            c.review_id=hashlib.sha256(f'football-v2:{b.uid}:{ident}:{c.visual.get("side")}'.encode()).hexdigest()[:20]
+            c.review_id=hashlib.sha256(f'football-v3:{b.uid}:{ident}:{c.visual.get("side")}'.encode()).hexdigest()[:20]
             # Existing user cards always win their intervals; never trim/reorder them.
             spans=[(c.start,c.end)]
             for busy in retained:

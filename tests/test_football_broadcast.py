@@ -1,0 +1,71 @@
+import unittest
+from hockey_editor.football_story import facts,WIN,LOSS,DRAW,GF,GA,RANK,PTS,group_results
+from hockey_editor.football_motion import frame,position,fullscreen,hidden,styled,camera
+from hockey_editor.model import Project,Block
+from hockey_editor.timeline import Line,Card,Plan,Insert
+from hockey_editor.uz_football_facts import enrich,editorial
+from hockey_editor.uz_speech import spoken_summary
+from hockey_editor.card_schedule import exclusive
+from hockey_editor.card_sounds import accents
+
+class FootballBroadcastTests(unittest.TestCase):
+    def setUp(self):
+        self.b=Block(title='Rovers — United',language='uz',sport='football')
+        self.p=Project(profile='uz_football',blocks=[self.b])
+    def ready(self,texts):
+        lines=[Line(t,i*8,i*8+5) for i,t in enumerate(texts)]
+        return exclusive(editorial(enrich(self.b,lines,[]),self.b,lines))[0]
+    def test_scored_conceded_and_no_clock_score(self):
+        for text in ['40 ta urilgan gol, 21 ta o‘tkazilgan gol',
+                     'Qirqta gol urgan va yigirma bitta gol o‘tqazgan']:
+            self.assertEqual([(i['label'],i['value']) for i in facts(text,'X')],[(GF,'40'),(GA,'21')])
+        self.assertFalse(facts('13-dekabr soat 18:00','X'))
+        self.assertFalse(facts('Bir gol o‘yinni o‘zgartiradi','X'))
+        self.assertEqual(facts('ikki nol hisobida yengdi','X'),[{'value':'2:0','label':'Hisob'}])
+    def test_only_genuine_comparison_can_open_left(self):
+        cards=self.ready(['Rovers 14 ta gol urgan.','Rovers 3-o‘rin, 33 ochko! United 13-o‘rin, 15 ochko!',
+                          'Rovers 3 ochko olgan.'])
+        self.assertEqual([c.visual['side'] for c in cards],['right','left','right','right'])
+        self.assertEqual([m['value'] for c in cards[1:3] for m in c.visual['metrics']],['3','33','13','15'])
+        self.assertTrue(all(position(c)[0]+frame(c).width==1270 for c in (cards[0],cards[-1])))
+        self.assertLess(frame(cards[0]).width,frame(cards[1]).width)
+    def test_no_tied_position_from_dropped_tens(self):
+        a,b=self.ready(['Rovers 33 ochko bilan uchinchi o‘rinda, United 15 ochko bilan uchinchi o‘rinda.'])
+        for c in (a,b):
+            self.assertEqual([m['label'] for m in c.visual['metrics']],[PTS])
+            self.assertTrue(c.review_reason)
+    def test_season_counts_do_not_imply_chronology(self):
+        c=self.ready(['Rovers 14 ta liga bahsida 10 ta g‘alaba, 3 ta durang, 1 ta mag‘lubiyat qayd etdi.'])[0]
+        self.assertTrue(fullscreen(c));self.assertFalse(c.visual.get('results'))
+        self.assertEqual([m['label'] for m in c.visual['metrics']],[WIN,DRAW,LOSS])
+        self.assertEqual(frame(c).getchannel('A').getextrema(),(255,255))
+        self.assertTrue(hidden(Card(0,5,'ПРОГНОЗ','X'),1,[c]))
+    def test_dated_results_order_and_away_score(self):
+        self.b.script='03.04.2026 — Rovers 1:1 Blackpool!\n01.04.2026 — Derby 2:0 Rovers!\n02.04.2026 — Rovers 3:1 Albion!'
+        rows=group_results(self.b)['Rovers']
+        self.assertEqual([r['result'] for r in rows],['L','W','D'])
+        self.assertEqual(rows[0]['score'],'0:2')
+        self.assertFalse(any(c.visual.get('results') for c in self.ready(['Rovers 3 ochko oldi.'])))
+        c=self.ready(['Rovers so‘nggi uchrashuvlarda Derby va Albion bilan o‘ynadi, Blackpool bilan durang.'])[0]
+        self.assertTrue(fullscreen(c));self.assertEqual(c.visual['results'],rows)
+        self.assertTrue(c.review_reason)
+    def test_tactical_scene_never_invents_formation(self):
+        c=self.ready(['Rovers qanotlardan hujum qilishi mumkin.'])[0]
+        self.assertTrue(fullscreen(c));self.assertFalse(c.visual['formation'])
+        self.assertEqual(c.visual['diagram'],'wing')
+        self.assertNotEqual(frame(c,.3).tobytes(),frame(c).tobytes())
+    def test_profiles_and_camera(self):
+        c=Card(0,1,'СМЕНА МАТЧА','Rovers — United')
+        self.assertTrue(fullscreen(styled(c,self.p)))
+        self.assertFalse(fullscreen(c))
+        self.p.profile='uz_football_shorts'
+        self.assertIs(styled(c,self.p),c)
+        cards=self.ready(['Rovers 7 ochko oldi.']*4)
+        plan=Plan(0,32,[(0,32)],[],[Insert('sport.mp4',7,17,0,'game')],cards,[],32)
+        zoom=camera(plan,'uz_football')
+        self.assertTrue(zoom)
+        self.assertTrue(all(a>=17 or d<=7 for a,b,c,d in zoom))
+        self.assertFalse(accents(plan,self.p.settings))
+    def test_explicit_summary_cue(self):
+        self.assertTrue(spoken_summary('Do‘stlar, bugun ikkita prognozimiz quyidagicha'))
+        self.assertFalse(spoken_summary('Bugun ikkita prognozimiz bor.'))

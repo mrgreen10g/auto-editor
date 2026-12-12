@@ -58,16 +58,16 @@ function drawLive(){
  if(!liveActive||!liveScene||$('editorPanel').hidden)return;
  const t=liveTime(),s=liveScene.settings;
  const w=liveScene.width,h=liveScene.height;liveCanvas.width=w;liveCanvas.height=h;const ctx=liveCanvas.getContext('2d');liveHits=[];liveAssets=[];drawSources(ctx,t,w,h);let assetCursor=0;
- const paintAssetsBefore=index=>{while(assetCursor<liveAssets.length&&liveAssets[assetCursor].index<index){const a=liveAssets[assetCursor++];if(!liveScene.cards.some(v=>v.visual?.design==='football-motion-1'&&v.visual?.layout==='full'&&v.start<=t&&t<v.end))ctx.drawImage(a.canvas,0,0)}};
- for(const row of liveScene.cards){paintAssetsBefore(row.index);const c=liveCardDraft(row);if(!(c.start<=t&&t<c.end))continue;if(c.visual?.layout!=='full'&&liveScene.cards.some(v=>v.visual?.design==='football-motion-1'&&v.visual?.layout==='full'&&v.start<=t&&t<v.end))continue;
+ const paintAssetsBefore=index=>{while(assetCursor<liveAssets.length&&liveAssets[assetCursor].index<index){const a=liveAssets[assetCursor++];if(!liveScene.cards.some(v=>v.visual?.design==='football-motion-1'&&v.visual?.layout==='full'&&v.visual.source===liveCardDraft(v).text&&v.start<=t&&t<v.end))ctx.drawImage(a.canvas,0,0)}};
+ for(const row of liveScene.cards){paintAssetsBefore(row.index);const c=liveCardDraft(row);if(!(c.start<=t&&t<c.end))continue;if(c.visual?.layout!=='full'&&liveScene.cards.some(v=>v.visual?.design==='football-motion-1'&&v.visual?.layout==='full'&&v.visual.source===liveCardDraft(v).text&&v.start<=t&&t<v.end))continue;
  if(c.title==='РАЗБОР МАТЧА'&&liveScene.games.some(([a,b])=>a<=t&&t<=b))continue;
  const art=liveImages.get(c.id);if(!art){if(livePending.size<3)fetchLiveArt(row);continue}
  const scale=Math.max(.25,Math.min(2,c.scale||1));let x=art.x+(c.offset_x||0),y=art.y+(c.offset_y||0);const iw=Math.round(art.width*scale),ih=Math.round(art.height*scale);
  const elapsed=t-c.start,left=c.end-t,edge=Math.min(.25,(c.end-c.start)/3),divider=['СМЕНА МАТЧА','ИТОГИ ВЫПУСКА'].includes(c.title)||c.visual?.layout==='full',animate=(divider?s.transitions:s.animate_cards)&&c.title!=='ПОДПИСКА';
  if(h>w&&c.title!=='РАЗБОР МАТЧА'){for(const [a,b] of liveScene.panels){if(a<=t&&t<b){const e=Math.min(.35,(b-a)/3),amount=s.transitions?(1-Math.cos(Math.PI*Math.min(1,(t-a)/e,(b-t)/e)))/2:1;y+=(Math.min(1130-ih,y+70)-y)*amount;break}}}
- let rotation=0;if(s.wobble&&!divider&&c.title!=='ПОДПИСКА'){rotation=.00349*Math.sin(2*Math.PI*elapsed/4+c.index);x+=3*Math.sin(2*Math.PI*elapsed/3.7+c.index);y+=2*Math.sin(2*Math.PI*elapsed/4.3+c.index)}
- if(animate){ctx.globalAlpha=Math.max(0,Math.min(1,elapsed/edge,left/edge));if(divider)x+=1280*Math.max(0,1-elapsed/edge)**2;else y+=16*Math.max(0,1-elapsed/edge)**2+16*Math.max(0,1-left/edge)**2;}
- ctx.save();ctx.translate(x+iw/2,y+ih/2);ctx.rotate(rotation);art.motion?ctx.drawImage(art.image,((s.animate_cards?Math.min(11,Math.floor(elapsed*15)):11)%4)*(art.width/2),Math.floor((s.animate_cards?Math.min(11,Math.floor(elapsed*15)):11)/4)*(art.height/2),art.width/2,art.height/2,-iw/2,-ih/2,iw,ih):ctx.drawImage(art.image,-iw/2,-ih/2,iw,ih);ctx.restore();ctx.globalAlpha=1;
+ let rotation=0;if(!art.motion&&s.wobble&&!divider&&c.title!=='ПОДПИСКА'){rotation=.00349*Math.sin(2*Math.PI*elapsed/4+c.index);x+=3*Math.sin(2*Math.PI*elapsed/3.7+c.index);y+=2*Math.sin(2*Math.PI*elapsed/4.3+c.index)}
+ if(!art.motion&&animate){ctx.globalAlpha=Math.max(0,Math.min(1,elapsed/edge,left/edge));if(divider)x+=1280*Math.max(0,1-elapsed/edge)**2;else y+=16*Math.max(0,1-elapsed/edge)**2+16*Math.max(0,1-left/edge)**2;}
+ const motionOn=['СМЕНА МАТЧА','ИТОГИ ВЫПУСКА'].includes(c.title)?s.transitions:s.animate_cards;ctx.save();ctx.translate(x+iw/2,y+ih/2);ctx.rotate(rotation);art.motion?ctx.drawImage(art.image,((motionOn?Math.min(11,Math.floor(elapsed*15)):11)%4)*(art.width/2),Math.floor((motionOn?Math.min(11,Math.floor(elapsed*15)):11)/4)*(art.height/2),art.width/2,art.height/2,-iw/2,-ih/2,iw,ih):ctx.drawImage(art.image,-iw/2,-ih/2,iw,ih);ctx.restore();ctx.globalAlpha=1;
  liveHits.push({card:c,x,y,w:iw,h:ih});if(editingItem?.id===c.id){ctx.strokeStyle='#55e1bc';ctx.lineWidth=3;ctx.strokeRect(x,y,iw,ih)}
  }
  paintAssetsBefore(Infinity);drawCaption(ctx,t);

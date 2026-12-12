@@ -12,7 +12,7 @@ def split(plan,kind,index,t):
     p=copy.deepcopy(plan);t=frame(float(t))
     if kind=='host':
         a,b=speech_clips(p)[index]
-        if not a+1/30<=t<=b-1/30:raise ValueError('Поставьте разрез внутри клипа.')
+        if not frame(a+1/30)<=t<=frame(b-1/30):raise ValueError('Поставьте разрез внутри клипа.')
         p.video_cuts=sorted(set([*p.video_cuts,t]));return p
     items=p.inserts if kind=='insert' else p.cards
     v=items[index]

@@ -47,7 +47,8 @@ class LiveCards:
         result=source.convert('RGBA');s=self.project.settings
         cw,ch=(720,1280) if self.project.profile.endswith('_shorts') else (1280,720)
         sx=result.width/cw;sy=result.height/ch
-        from .football_motion import active,frame,position,hidden,fullscreen
+        from .football_motion import active,frame,position,hidden,fullscreen,arrange,animated
+        arrange(plan,self.project)
         for i,c in enumerate(plan.cards):
             if hidden(c,t,plan.cards):continue
             if c.asset and i in source.info.get('asset_layers',{}):
@@ -56,7 +57,7 @@ class LiveCards:
             if c.title=='РАЗБОР МАТЧА' and any(v.start<=t<=v.end+tail for v,tail,_,_ in game_transitions(plan)):continue
             elapsed=t-c.start;left=c.end-t
             if active(c,self.project.profile):
-                progress=min(1,max(0,int(elapsed*15)/11)) if s.animate_cards else 1
+                progress=min(1,max(0,int(elapsed*15)/11)) if animated(c,s) else 1
                 key=('motion',repr(c.visual),c.scale,progress)
                 if key not in self.images:
                     self.images[key]=frame(c,progress)
@@ -71,9 +72,9 @@ class LiveCards:
                         y+=(min(1130-image.height,y+70)-y)*amount
                         break
             divider=c.title in ('СМЕНА МАТЧА','ИТОГИ ВЫПУСКА') or fullscreen(c);edge=min(.25,(c.end-c.start)/3)
-            animate=(s.transitions if divider else s.animate_cards) and c.title!='ПОДПИСКА'
+            animate=not active(c,self.project.profile) and (s.transitions if divider else s.animate_cards) and c.title!='ПОДПИСКА'
             image=image.resize((max(1,round(image.width*sx)),max(1,round(image.height*sy))),Image.Resampling.BILINEAR)
-            if s.wobble and not divider and c.title!='ПОДПИСКА':
+            if s.wobble and not active(c,self.project.profile) and not divider and c.title!='ПОДПИСКА':
                 image=image.rotate(-.2*math.sin(2*math.pi*elapsed/4+i),resample=Image.Resampling.BICUBIC)
                 x+=3*math.sin(2*math.pi*elapsed/3.7+i);y+=2*math.sin(2*math.pi*elapsed/4.3+i)
             if animate:

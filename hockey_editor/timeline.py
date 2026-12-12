@@ -61,6 +61,7 @@ class Plan:
     input_key: str = ""
     video_cuts: list = field(default_factory=list)
     football_cards_revision: int = 0
+    removed_blocks: list = field(default_factory=list)
 
     def to_dict(self): return asdict(self)
     @classmethod

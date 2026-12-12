@@ -54,7 +54,7 @@ class App(EpisodeMixin,MatchMixin):
         restore_folder(self.project)
         try:
             from .material_folder import load_kit
-            self.project.asset_folder,self.project.assets=load_kit(kit_path(self.project.profile))
+            self.project.asset_folder,self.project.assets=load_kit(kit_path(self.project.profile,self.project.presenter))
         except (OSError,ValueError):pass
         self.project_path = None
         self.scans = {}
@@ -938,15 +938,12 @@ class App(EpisodeMixin,MatchMixin):
         from .profiles import SPEAKER_GROUPS,presenter_for
         group=SPEAKER_GROUPS[self.speakerbox.current()][0]
         presenter=presenter_for(profile,'said' if group.startswith('said_') else '')
-        if profile==self.project.profile:
-            self.collect()
-            self.project.presenter=presenter
+        self.collect()
+        if profile==self.project.profile and presenter==presenter_for(profile,self.project.presenter):
             self.refresh()
             return
-        self.project.presenter=presenter
-        self.collect()
         from .profiles import apply_profile
-        apply_profile(self.project,profile)
+        apply_profile(self.project,profile,presenter)
         from .preferences import restore_folder
         restore_folder(self.project)
         self.scans.clear();self.invalidate();self.refresh()
@@ -969,7 +966,7 @@ class App(EpisodeMixin,MatchMixin):
         from .preferences import restore_folder
         restore_folder(self.project)
         from .material_folder import load_kit
-        self.project.asset_folder,self.project.assets=load_kit(kit_path(self.project.profile))
+        self.project.asset_folder,self.project.assets=load_kit(kit_path(self.project.profile,self.project.presenter))
         self.scans.clear()
         self.index = 0
         self.project_path = None

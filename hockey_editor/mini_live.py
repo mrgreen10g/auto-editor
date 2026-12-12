@@ -47,7 +47,12 @@ def scene(bridge,data):
     result['audio'].pop('file',None);result['audio'].pop('wav',None)
     from .timeline import game_transitions
     result['games']=list({(v['group_start'],v['group_end']) for v in result['layers'] if v['kind']=='game'})
-    result['cards']=[dict(id=f'card:{i}',index=i,**asdict(c)) for i,c in enumerate(app.plan.cards)
+    from .football_motion import styled
+    def public(c):
+        row=asdict(styled(c,app.project))
+        row['visual'].pop('logos',None)
+        return row
+    result['cards']=[dict(id=f'card:{i}',index=i,**public(c)) for i,c in enumerate(app.plan.cards)
                      if not c.asset and c.title not in ('АРХИВНЫЕ КАДРЫ','КАДРЫ МАТЧА')]
     return result
 
@@ -82,7 +87,8 @@ def artwork(bridge,data):
         c.text=str(data['text']).strip()
         if not c.text or len(c.text)>4000:raise RemoteError('Введите текст до 4000 символов.')
     c.offset_x=c.offset_y=0;c.scale=1
-    from .football_motion import RENDER_VERSION
+    from .football_motion import RENDER_VERSION,styled
+    c=styled(c,app.project)
     digest=hashlib.sha256(json.dumps([RENDER_VERSION,c.title,c.text,c.fixture,c.visual,app.project.profile,
         {k:identity(v) for k,v in app.project.team_logos.items()}],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     cache=Path(app.cache_path())/'mobile-live-art';cache.mkdir(parents=True,exist_ok=True)

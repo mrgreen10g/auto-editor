@@ -18,8 +18,7 @@ def card_type(card,title,owner,project):
 
 def cut_range(plan,a,b):
     a,b=frame(parse_time(a)),frame(parse_time(b));p=copy.deepcopy(plan)
-    if not 0<=a<b<=p.duration or b-a<1/30-1e-6 or p.duration-(b-a)<.15:raise RemoteError('Выберите участок внутри дорожки, оставив не менее 0,15 секунды видео.')
-    if any(s['end']-s['start']-max(0,min(b,s['end'])-max(a,s['start']))<.15 for s in p.sections):raise RemoteError('Нельзя вырезать весь раздел выпуска. Оставьте хотя бы 0,15 секунды или измените состав разделов.')
+    if not 0<=a<b<=frame(p.duration) or b-a<1/30-1e-6 or frame(p.duration)-(b-a)<1/30-1e-6:raise RemoteError('Оставьте хотя бы один кадр видео на дорожке.')
     delta=b-a
     def mapped(t):return frame(t if t<=a else a if t<b else t-delta)
     def pieces(lo,hi):return [(x,y) for x,y in [(lo,min(hi,a)),(max(lo,b),hi)] if y>x+.0001]
@@ -28,7 +27,7 @@ def cut_range(plan,a,b):
         for x,y in pieces(cursor,cursor+hi-lo):keep.append((frame(lo+x-cursor),frame(lo+y-cursor)))
         cursor+=hi-lo
     p.keep=keep
-    p.video_cuts=sorted({mapped(t) for t in [*p.video_cuts,a] if 0<mapped(t)<p.duration-delta})
+    p.video_cuts=sorted({mapped(t) for t in [*p.video_cuts,a] if 0<mapped(t)<frame(p.duration-delta)})
     if p.media:
         from .host_media import slice_media
         p.media=slice_media(p.media,0,a)+slice_media(p.media,b,p.duration)
@@ -41,7 +40,7 @@ def cut_range(plan,a,b):
             for n,(lo,hi) in enumerate(spans):
                 v=copy.deepcopy(item);v.start=mapped(lo);v.end=mapped(hi)
                 if v.end-v.start<(.015 if name=='lines' else .15):continue
-                if name=='inserts' or name=='cards' and v.asset:v.source_in=frame(item.source_in+lo-item.start)
+                if name=='inserts' or name=='cards' and v.asset:v.source_in=item.source_in+max(0.,lo-item.start)  # Preserve source precision.
                 if name=='cards':
                     v.line=-1
                     if n:v.review_id=''
@@ -54,7 +53,11 @@ def cut_range(plan,a,b):
                     if n:v.review_id=''
                 output.append(v)
         setattr(p,name,output)
-    for s in p.sections:
+    for s in list(p.sections):
+        if mapped(s['end'])==mapped(s['start']):
+            p.sections.remove(s)
+            if s.get('kind')!='disclaimer':p.removed_blocks.append(s['block_id'])
+            continue
         old_start,old_end=s['start'],s['end'];cursor=old_start;local_keep=[]
         for lo,hi in s.get('keep',[(0,old_end-old_start)]):
             for x,y in pieces(cursor,cursor+hi-lo):local_keep.append((frame(lo+x-cursor),frame(lo+y-cursor)))
@@ -208,7 +211,7 @@ class Editor:
                             if item.title=='ТЕЛЕГРАМ':
                                 from .mobile_telegram import source,validate
                                 item.asset=source(app.project,data.get('asset',item.asset))
-                                item.source_in=frame(parse_time(data.get('source_in',item.source_in)))
+                                item.source_in=parse_time(data.get('source_in',item.source_in))
                                 validate(item)
                             if not item.asset:
                                 for field,lo,hi in [('offset_x',-1280,1280),('offset_y',-1280,1280),('scale',.25,2)]:
@@ -224,7 +227,10 @@ class Editor:
                             for task in p.review_items:
                                 if task['id']==item.review_id:task['status']='confirmed'
                         else:
-                            item.label=text;item.source_in=frame(parse_time(data.get('source_in',item.source_in)))
+                            from .timeline import format_time
+                            source=parse_time(data.get('source_in',item.source_in))
+                            if source!=parse_time(format_time(item.source_in)):item.source_in=source
+                            item.label=text
                             from .media import probe
                             if item.source_in+item.end-item.start>probe(item.path)['duration']+.034:raise RemoteError('Вставка выходит за конец исходного видео.')
                     else:raise RemoteError('Неизвестная правка.')

@@ -70,7 +70,12 @@ def transcribe(project,cache,cancel,log):
     folder=Path(cache)/'uz-speech';folder.mkdir(parents=True,exist_ok=True);saved=folder/(recording_key(project)+'.json')
     from .uz_refine import decoder_loop,recover_loops
     previous=json.loads(saved.read_text(encoding='utf-8')) if saved.exists() else None
-    if previous is not None and not any(decoder_loop(s['text']) for s in previous):return previous
+    # Reuse expensive transcripts, but repair voiced holes from older releases once.
+    recovered=saved.with_suffix('.football-gaps-v1')
+    def has_gap(rows):
+        return bool(rows and (rows[0]['start']>=6 or any(b['start']-a['end']>=6 for a,b in zip(rows,rows[1:]))))
+    retry_gap=project.profile=='uz_football' and not recovered.exists() and has_gap(previous)
+    if previous is not None and not retry_gap and not any(decoder_loop(s['text']) for s in previous):return previous
     os.environ['HF_HUB_DISABLE_TELEMETRY']='1';os.environ['DO_NOT_TRACK']='1'
     model_dir=model_path(cancel,log)
     from .speech_cache import prepared_audio, recognize
@@ -78,20 +83,26 @@ def transcribe(project,cache,cancel,log):
     audio=prepared_audio(project,folder,cancel,log)
     from .speech_cache import with_model
     def work(model):
-        if previous is not None:return recover_loops(model,audio,previous,project,cancel,log)
+        if previous is not None:
+            result=recover_loops(model,audio,previous,project,cancel,log)
+            if retry_gap:
+                from .combat import recover_gaps
+                result=recover_gaps(model,audio,result,cancel,log)
+            return result
         vocabulary=recognition_prompt(project)
         result=recognize(model,audio,saved.with_suffix('.raw.json'),'uz',vocabulary,cancel,log,hotwords=vocabulary)
         from .uz_refine import refine
         with stage(folder,'Уточнение узбекской речи',log):
             result=refine(model,audio,result,project,cancel,log)
             result=recover_loops(model,audio,result,project,cancel,log)
-        if project.profile.startswith('uz_combat'):
+        if project.profile.startswith('uz_combat') or (project.profile=='uz_football' and has_gap(result)):
             from .combat import recover_gaps
             result=recover_gaps(model,audio,result,cancel,log)
         return result
     result=with_model(model_dir,work,log)
     # Empty recognition is converted to a script draft for manual review.
     temp=saved.with_suffix('.tmp');temp.write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8');temp.replace(saved)
+    if project.profile=='uz_football':recovered.touch()
     return result
 
 @lru_cache(maxsize=8192)
@@ -207,10 +218,13 @@ def contextual_telegram_spans(block,segments,lo,hi,allow_analysis=False):
     return result
 
 
+def spoken_summary(text):
+    return bool(re.search(r"\bbugun(?:gi)?\s+(?:(?:ikki|uch|to.rt|besh|olti|\d+)(?:ta)?\s+)?prognoz(?:lar)?imiz\s+quyidagicha\b",norm(text)))
+
 def recap_cue(text):
     t=norm(text)
     # A club having finished a season (yakunlab) is not an episode recap.
-    return bool(re.search(r'\b(?:qaytar\w*|takror\w*|xulosa|jaml\w*)\b',t) or
+    return bool(spoken_summary(t) or re.search(r'\b(?:qaytar\w*|takror\w*|xulosa|jaml\w*)\b',t) or
                 re.search(r'\byakun(?:laymiz|lasak|ida|iy)?\b',t) or
                 re.search(r'\b(?:demak|demek|deming|demir|demi)\b.*bugu\w*.*(?:tanlo|prognozlar|tahlil\s+qildik)',t) or
                 re.search(r"\b(?:demak|demek|demi)\b.*(?:ikki|uch|to'rt|besh)\w*\s+uchrashuv\w*\s+bo.yicha\s+(?:tanlo|prognoz)",t) or
@@ -232,6 +246,9 @@ def section_segments(project,segments):
                 # An ordinal alone at the preceding ASR edge belongs to its pair.
                 for edge in list(cuts):
                     if w['start']<edge<=words[min(i+1,len(words)-1)]['start']:cuts.discard(edge)
+        if project.profile=='uz_football' and token(w['word']) in ('bugun','bugungi') and spoken_summary(text):
+            prev=words[i-1] if i else None
+            cuts.add(prev['start'] if prev and token(prev['word']) in ('dostlar','demak') else w['start'])
         if token(w['word']) in ('demak','demek','deming','demir','demi') and recap_cue(' '.join(v['word'] for v in words[i:i+22])):
             cuts.add(w['start'])
     result=[];edges=sorted(cuts)
@@ -409,6 +426,14 @@ def _prepare(project,segments):
             if s is None:
                 s=missing_forecast(segments,lo,hi,b) or dict(start=max(lo,hi-6),end=hi,text='',needs_review=True,review_reason='В этом разделе не найдены слова ставки. Проверьте только эту плашку.')
                 forecast_reasons[(s['start'],s['end'])]=s['review_reason']
+            if project.profile=='uz_football' and s['end']-s['start']>9:
+                # A fallback winner window may contain a sponsor read or an
+                # entire argument. Don't join those sentences into one bet.
+                local_words=[w for w in words if s['start']<=w['start']<s['end']]
+                if local_words:
+                    stop=next((w['end'] for w in local_words if re.search(r'[.!?]$',w['word'].strip()) and w['end']-s['start']>=1.5),s['end'])
+                    s=dict(s,end=min(stop,s['start']+7),needs_review=True)
+                    forecast_reasons[(s['start'],s['end'])]='Длинная фраза со ставкой. Проверьте начало и конец прогноза.'
             spoken_total=re.search(r'(\d+[,.]\d+)\s*(?:ta)?dan',norm(s['text']))
             reference_total=re.search(r'(\d+[,.]\d+)\s+dan',norm(picks[b.uid]))
             if spoken_total and reference_total and spoken_total[1].replace(',','.')!=reference_total[1].replace(',','.'):

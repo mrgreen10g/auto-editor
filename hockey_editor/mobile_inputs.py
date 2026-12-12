@@ -66,7 +66,8 @@ class Inputs:
                     if row['role']=='match' and (row['status']=='ready' or row.get('unassigned')) and row.get('path') and Path(row['path']).is_file():
                         reusable.append(dict(draft=previous['id'],file=row['id'],label=previous['name']+' · '+(row.get('fighter') or row.get('home','')+' — '+row.get('away',''))))
             return dict(draft=draft,drafts=self.catalog(),profiles=PROFILES,presets=list(presets('ru_hockey')),reusable=reusable,
-                        kits={p:load_kit(kit_path(p))[0] for rows in PROFILES.values() for p,_ in rows},busy=bool(self.worker and self.worker.is_alive()))
+                        kits={p:load_kit(kit_path(p))[0] for rows in PROFILES.values() for p,_ in rows},
+                        said_kits={p:load_kit(kit_path(p,'said'))[0] for p,_ in PROFILES['uz']},busy=bool(self.worker and self.worker.is_alive()))
     def mkdir(self,data):
         from .mini_export import folder
         root=folder(data.get('parent',''));target=root/name(data.get('name',''))
@@ -223,6 +224,16 @@ class Inputs:
                 for b,t in zip(d['blocks'],titles):
                     if not str(t).strip() or len(str(t))>200:raise RemoteError('Проверьте названия разборов.')
                     b['title']=str(t).strip()
+            if 'asset_folder' in data and d['profile'].startswith('uz_'):
+                from .profiles import kit_path
+                from .material_folder import candidates,save_kit,load_kit
+                path=kit_path(d['profile'],selected_presenter(d))
+                if d['asset_folder']!=load_kit(path)[0]:
+                    try:
+                        choices=candidates(d['asset_folder']) if d['asset_folder'] else {}
+                        if any(len(v)>1 for v in choices.values()):raise ValueError('Несколько файлов одной роли в папке постоянных материалов.')
+                        save_kit(path,d['asset_folder'],{k:str(v[0]) for k,v in choices.items() if v})
+                    except (OSError,ValueError) as error:raise RemoteError(str(error)) from error
             self.save(d);return dict(ok=True)
     def new_file(self,d,data):
         self.mutable(d);role=data.get('role')
@@ -429,7 +440,7 @@ class Inputs:
             else:
                 summary=self.summary(d)
                 if summary['problems']:raise RemoteError('\n'.join(summary['problems']))
-                project=Project(presenter=selected_presenter(d));apply_profile(project,d['profile']);project.asset_folder,project.assets=load_kit(kit_path(d['profile']));restore_folder(project)
+                project=Project(presenter=selected_presenter(d));apply_profile(project,d['profile']);project.asset_folder,project.assets=load_kit(kit_path(d['profile'],project.presenter));restore_folder(project)
                 if d['preset']:apply_preset(project,d['preset'])
                 if d['asset_folder']:
                     choices=candidates(d['asset_folder'])

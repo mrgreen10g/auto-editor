@@ -29,7 +29,8 @@ def features(text):
     else:
         value=next((n+.5 for word,n in [('bir',1),('ikki',2),('uch',3),('to.rt',4)] if re.search(r'\b'+word+r'\s+(?:yarim|butun\s+besh)',t)),None)
     direction='under' if re.search(r'\bkam\b',t) else 'over' if "ko'p" in t else None
-    return dict(chance=chance,double=double,winner=winner,total=total,cue=cue,ordinal=ordinal,value=value,direction=direction)
+    advance=bool(re.search(r"(?:keyingi|kengi)bosqichga(?:chiq|ot)|keyingibosqichyo.llanma",c))
+    return dict(chance=chance,double=double,winner=winner,advance=advance,total=total,cue=cue,ordinal=ordinal,value=value,direction=direction)
 
 def clauses(segments,lo,hi):
     words=[dict(w) for s in segments for w in s['words'] if lo<=w['start']<hi]
@@ -94,7 +95,7 @@ def score(candidate,owner,reference,index,owners,recap=True):
     reference_words=[{'word':w} for w in reference.split()]
     expected_sides=[k for k,team in enumerate(teams) if any(h[2]>=.85 for h in name_hits(team,reference_words))]
     spoken_sides=[k for k,team in enumerate(teams) if any(h[2]>=.85 for h in active_name_hits(team,candidate['words']))]
-    if (expected['winner'] or expected['double']) and len(expected_sides)==1 and len(spoken_sides)==1 and expected_sides!=spoken_sides:return None
+    if (expected['winner'] or expected['double'] or expected['advance']) and len(expected_sides)==1 and len(spoken_sides)==1 and expected_sides!=spoken_sides:return None
     if expected['value'] is not None and f['value'] is not None and expected['value']!=f['value']:return None
     if expected['direction'] and f['direction'] and expected['direction']!=f['direction']:return None
     # An explicit different market must not be silently turned into the scripted bet.
@@ -103,7 +104,8 @@ def score(candidate,owner,reference,index,owners,recap=True):
     if f['winner'] and expected['double'] and not f['double']:return None
     if f['double'] and not expected['double']:return None
     if f['winner'] and not expected['winner']:return None
-    required=[key for key in ('double','winner','total') if expected[key]]
+    if f['advance']!=expected['advance']:return None
+    required=[key for key in ('double','winner','total','advance') if expected[key]]
     matched=sum(bool(f[key]) for key in required)
     if not required or not matched:return None
     strength=matched*6+(4 if own and recap else 0)+(2 if ordinal is not None else 0)+(1 if f['cue'] else 0)

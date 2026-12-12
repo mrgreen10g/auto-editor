@@ -18,7 +18,9 @@ def group_for(profile,presenter=''):
 def group_profiles(group):
     return [(key,label) for key,label in PROFILES['uz' if group.startswith('said_') else group.split('_')[0]] if key.endswith('_shorts')==group.endswith('_shorts')]
 
-def kit_path(profile='ru_hockey'):
+def kit_path(profile='ru_hockey',presenter=''):
+    if profile.startswith('uz_') and presenter_for(profile,presenter)=='said':
+        return kit_path(profile).with_name('asset-kit-said-'+profile[3:].replace('_','-')+'.json')
     if profile in ('ru_hockey_top5_shorts','ru_football_top5_shorts'):profile='ru_hockey_shorts'
     if profile in ('ru_cs','ru_football_shorts','uz_combat_shorts','ru_combat','ru_combat_shorts'):return Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.cache')))/'HockeyAutoEditor'/('asset-kit-'+profile.replace('_','-')+'.json')
     if profile=='ru_football':return Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.cache')))/'HockeyAutoEditor'/'asset-kit-ru-football.json'
@@ -28,10 +30,26 @@ def kit_path(profile='ru_hockey'):
     return Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.cache')))/'HockeyAutoEditor'/('asset-kit-uz-hockey.json' if profile.startswith('uz_hockey') else 'asset-kit-uz-combat.json' if profile.startswith(('uz_combat','ru_combat')) else 'asset-kit-uz-football.json' if profile.startswith('uz_football') else 'asset-kit.json')
 
 
-def apply_profile(project,profile):
+def load_materials(project):
+    from .material_folder import load_kit
+    project.asset_folder,project.assets=load_kit(kit_path(project.profile,project.presenter))
+
+
+def apply_profile(project,profile,presenter=None):
     if profile not in {p for values in PROFILES.values() for p,_ in values}:raise ValueError('Неизвестный шаблон.')
-    project.presenter=presenter_for(profile,project.presenter)
-    if project.profile==profile:return
+    previous=presenter_for(project.profile,project.presenter)
+    project.presenter=presenter_for(profile,project.presenter if presenter is None else presenter)
+    if project.profile==profile:
+        if previous!=project.presenter:
+            load_materials(project)
+            from .preferences import restore_folder
+            restore_folder(project)
+            # Old media paths can otherwise remain in cached promo cards.
+            project.episode_key=''
+            for block in (project.intro,*project.blocks,project.outro):
+                if block.edit_plan and any(c.get('asset') for c in block.edit_plan.get('cards',[])):
+                    block.edit_key=''
+        return
     previous_profile=project.profile
     was_short=project.profile.endswith('_shorts')
     if profile.endswith('_shorts'):
@@ -56,7 +74,6 @@ def apply_profile(project,profile):
     project.assets={}
     project.asset_folder=''
     try:
-        from .material_folder import load_kit
-        project.asset_folder,project.assets=load_kit(kit_path(profile))
+        load_materials(project)
     except (OSError,ValueError):pass
 

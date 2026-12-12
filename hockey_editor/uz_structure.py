@@ -22,7 +22,11 @@ def narrative_heading(line):
 
 
 def fixture(line, sport):
-    if narrative_heading(line):return None
+    if narrative_heading(line) or re.match(r"^(?:aktyor uchun |muallif uchun )?s[cs]?enariy\b",key(line)):return None
+    if sport=='football':
+        numbered=re.fullmatch(r"\d+\s*[-–.]?\s*(?:o['‘’ʻʼ\x60]yin|uchrashuv)\s*[—–:-]\s*([^|]+?)(?:\s*\|.*)?",line.strip(),re.I)
+        if numbered:
+            line=re.sub(r'\s*/\s*',' — ',numbered[1]).strip()
     line = re.sub(r'^\d+[.)]\s*', '', line).strip(' #*')
     oral=re.match(r"(?:birinchi|ikkinchi|uchinchi|to'rtinchi|beshinchi)\s+(?:uchrashuv|o'yin|jang)\s*[—–:-]?\s+(.+)",key(line),re.I)
     if oral:

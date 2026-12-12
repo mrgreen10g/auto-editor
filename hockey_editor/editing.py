@@ -52,10 +52,10 @@ def project_edit_key(project, index):
 def validate_plan(plan, check_files=True):
     if not math.isfinite(plan.duration) or plan.duration<=0: raise ValueError('Некорректная длина дорожки.')
     if any(not math.isfinite(t) or not 0<t<plan.duration for t in plan.video_cuts):raise ValueError('Некорректный разрез дорожки.')
-    def span(start,end,label='Элемент'):
+    def span(start,end,label='Элемент',minimum=.15):
         if not all(math.isfinite(v) for v in (start,end)) or not 0<=start<end<=plan.duration+.034:
             raise ValueError('Границы элемента должны находиться внутри дорожки.')
-        if end-start<.15: raise ValueError(f'{label}: длительность {end-start:.2f} с меньше 0,15 с. Увеличьте длительность на дорожке.')
+        if end-start<minimum: raise ValueError(f'{label}: длительность {end-start:.2f} с меньше 0,15 с. Увеличьте длительность на дорожке.')
     end=0
     for c in sorted(plan.inserts,key=lambda c:c.start):
         span(c.start,c.end,'Вставка «'+c.label+'»')
@@ -93,7 +93,7 @@ def validate_plan(plan, check_files=True):
     if plan.sections:
         cursor=0;seen=set()
         for section in plan.sections:
-            a,b=section['start'],section['end'];span(a,b)
+            a,b=section['start'],section['end'];span(a,b,minimum=1/30-1e-6)
             if abs(a-cursor)>.035 or section['block_id'] in seen:raise ValueError('Повреждён порядок разборов.')
             cursor=b;seen.add(section['block_id'])
         if abs(cursor-plan.duration)>.035:raise ValueError('Неполная дорожка выпуска.')

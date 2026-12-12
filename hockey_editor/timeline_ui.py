@@ -344,7 +344,9 @@ class TimelineEditor:
             start,end,source=[parse_time(var.get()) for var,_ in self.fields]
             item.start=frame(start);item.end=frame(end)
             text=self.text.get('1.0','end').strip()
-            if self.selected[0]=='insert':item.source_in=frame(source);item.label=text
+            if self.selected[0]=='insert':
+                if source!=parse_time(format_time(item.source_in)):item.source_in=source
+                item.label=text
             else:
                 item.text=text
                 if not item.asset:

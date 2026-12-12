@@ -25,7 +25,7 @@ async function refreshInputs(){
  $('draftFolder').textContent=d.folder;$('scriptSourceHint').textContent=d.script_source?'Файл для повторного чтения: '+d.script_source:'Сценарий ещё не сохранён.';
  const reuse=$('reuseChoice').value;$('reuseChoice').replaceChildren();for(const r of inputState.reusable)$('reuseChoice').add(new Option(r.label,r.draft+':'+r.file));if([...$('reuseChoice').options].some(x=>x.value===reuse))$('reuseChoice').value=reuse;
  if(draftLoaded!==d.id){
-  draftLoaded=d.id;$('inputSpeaker').value=(d.profile.startsWith('uz_')?(d.presenter==='said'?'said':'uz'):'ru')+(d.profile.endsWith('_shorts')?'_shorts':'_long');inputProfiles();$('inputProfile').value=d.profile;$('inputScript').value=d.script;$('inputAssets').value=d.asset_folder||inputState.kits[d.profile]||'';
+  draftLoaded=d.id;$('inputSpeaker').value=(d.profile.startsWith('uz_')?(d.presenter==='said'?'said':'uz'):'ru')+(d.profile.endsWith('_shorts')?'_shorts':'_long');inputProfiles();$('inputProfile').value=d.profile;$('inputScript').value=d.script;$('inputAssets').value=d.asset_folder||(d.presenter==='said'?inputState.said_kits:inputState.kits)?.[d.profile]||'';
   for(const id of ['inputPreset','draftPreset']){$(id).replaceChildren(new Option('Стандартные',''));for(const p of inputState.presets)$(id).add(new Option(p,p));} $('draftPreset').value=d.preset;
   renderDraftSettings(d);renderInputBlocks(d);inputStepTo(d.project?'summary':d.blocks.length?'files':'script');
  }
@@ -62,7 +62,7 @@ async function refreshInputs(){
  $('inputSummary').replaceChildren();const summary=d.summary;
  line($('inputSummary'),d.name,'h3');line($('inputSummary'),'Шаблон: '+d.profile);line($('inputSummary'),'Ведущий: '+(summary.hosts.join(', ')||'не добавлен'));
  line($('inputSummary'),'Частей ведущего: '+summary.hosts.length+' · Микрофон: '+(summary.microphone||'звук камеры'));
- line($('inputSummary'),'Настройки: '+(d.preset||'стандартные'));line($('inputSummary'),'Постоянные материалы: '+(d.asset_folder||inputState.kits[d.profile]||'сохранённый набор шаблона'));
+ line($('inputSummary'),'Настройки: '+(d.preset||'стандартные'));line($('inputSummary'),'Постоянные материалы: '+(d.asset_folder||(d.presenter==='said'?inputState.said_kits:inputState.kits)?.[d.profile]||'сохранённый набор шаблона'));
  for(const b of d.blocks)line($('inputSummary'),b.title+' · записей: '+summary.counts[b.uid]);
  for(const p of [...summary.problems,...summary.notes])line($('inputSummary'),p);
  $('activateInput').disabled=!d.project&&!summary.can_create;$('activateInput').textContent=d.project?'Открыть проект и перейти к обработке':'Создать проект и перейти к обработке';

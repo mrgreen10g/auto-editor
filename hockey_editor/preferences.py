@@ -65,9 +65,13 @@ def apply_preset(project,name,path=None):
     return assign(project)
 
 
+def _folder_key(project):
+    return 'said:'+project.profile if project.profile.startswith('uz_') and project.presenter=='said' else project.profile
+
+
 def remember_folder(project,path=None):
-    data=read(path);data.setdefault(project.profile,{})['logo_folder']=project.logo_folder;write(data,path)
+    data=read(path);data.setdefault(_folder_key(project),{})['logo_folder']=project.logo_folder;write(data,path)
 
 
 def restore_folder(project,path=None):
-    project.logo_folder=read(path).get(project.profile,{}).get('logo_folder','')
+    project.logo_folder=read(path).get(_folder_key(project),{}).get('logo_folder','')

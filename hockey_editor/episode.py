@@ -157,20 +157,23 @@ def store_episode(project,plan):
     validate_plan(plan)
     runtime=assembly_project(project)
     sections=[s for s in plan.sections if s.get('kind')!='disclaimer']
-    if [s['block_id'] for s in sections]!=[b.uid for b in runtime.blocks]:
+    removed=set(plan.removed_blocks)
+    if not removed.issubset({b.uid for b in runtime.blocks}) or [s['block_id'] for s in sections]!=[b.uid for b in runtime.blocks if b.uid not in removed]:
         raise ValueError('Состав или порядок разделов изменился. Определите тайминги всего выпуска заново.')
     from .host_media import slice_media
     # The analysis forecast is the source of truth. Editing either occurrence
     # updates its counterpart before persisting both section and episode plans.
     for b in runtime.blocks:
-        if b.kind!='analysis':continue
+        if b.kind!='analysis' or b.uid in removed:continue
         owned=[c for c in plan.cards if c.title=='ПРОГНОЗ' and c.forecast_id==b.uid]
         section=next(s for s in sections if s['block_id']==b.uid)
         primary=next((c for c in plan.cards if c.title=='ПРОГНОЗ' and section['start']<=c.start<section['end']),None)
         if primary:
             primary.forecast_id=b.uid
             for c in owned:c.text=primary.text
-    for i,s in enumerate(sections):
+    indices={b.uid:i for i,b in enumerate(runtime.blocks)}
+    for s in sections:
+        i=indices[s['block_id']]
         def local(items,cards=False):
             result=[]
             for value in items:

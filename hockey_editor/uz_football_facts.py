@@ -136,9 +136,9 @@ def enrich(block,lines,cards):
  return sorted([c for c in result if c.end-c.start>=.15],key=lambda c:c.start)
 
 
-def editorial(cards,block):
+def editorial(cards,block,lines=None):
  from .football_editorial import decorate
- return decorate(cards,block)
+ return decorate(cards,block,lines)
 
 
 def speech_visuals(plan,block,cache):
@@ -156,6 +156,7 @@ def speech_visuals(plan,block,cache):
   if heard!=row['text'] or str(i) in block.card_overrides:continue
   if any(c.line==i and (c.title in protected or c.asset) for c in plan.cards):continue
   title=classify(heard);data=visual(heard,title)
-  if not title or not data['metrics']:continue
+  if not title or not (data['metrics'] or row.get('focus')):continue
+  data.update(speech=heard,focus=row.get('focus',''))
   plan.cards=[c for c in plan.cards if c.line!=i]
   plan.cards.append(Card(line.start,line.end,title,data['source'],line=i,visual=data))

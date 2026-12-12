@@ -10,9 +10,9 @@ from .model import Block
 from .framing import split_full_script
 
 
-def kit_path(profile='ru_hockey'):
+def kit_path(profile='ru_hockey',presenter=''):
     from .profiles import kit_path as profile_kit
-    return profile_kit(profile)
+    return profile_kit(profile,presenter)
 
 
 class EpisodeMixin:
@@ -172,7 +172,7 @@ class EpisodeMixin:
             if remember.get():
                 try:
                     from .material_folder import save_kit
-                    save_kit(kit_path(draft.profile),draft.asset_folder,draft.assets)
+                    save_kit(kit_path(draft.profile,draft.presenter),draft.asset_folder,draft.assets)
                 except OSError as error:return messagebox.showerror('Материалы','Не удалось сохранить набор: '+str(error),parent=w)
             self.project=draft;self.index=min(self.index,len(draft.blocks)-1);self.invalidate();self.refresh();w.destroy()
         ttk.Button(bottom,text='Загрузить сценарий .txt / .docx',command=import_script).pack(side='left')

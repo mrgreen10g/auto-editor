@@ -46,7 +46,7 @@ def snapshot(project,plan,index,task,card,data):
         for item in items:
             a=max(lo,item.start);b=min(hi,item.end)
             if b-a<.15:continue
-            if source:item.source_in=frame(item.source_in+a-item.start)
+            if source:item.source_in+=max(0.,a-item.start)
             if hasattr(item,'line'):item.line=-1
             if hasattr(item,'words'):
                 offset=a-item.start

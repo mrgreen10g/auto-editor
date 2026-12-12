@@ -171,9 +171,11 @@ class Engine:
         if p.profile=='uz_football' and p.settings.informative_cards:
             from .uz_football_facts import editorial,speech_visuals
             speech_visuals(plan,block,self.cache)
-            plan.cards=editorial(plan.cards,block)
+            plan.cards=editorial(plan.cards,block,plan.lines)
             from .football_editorial import REVISION
             plan.football_cards_revision=REVISION
+            from .football_tracking import track
+            track(plan,p,self.cancel,self.log)
         from .review import attach,preserve_edits
         attach(plan,block,p)
         preserve_edits(p.blocks[self.index].edit_plan,plan)
@@ -199,6 +201,8 @@ class Engine:
         import copy
         from .insert_limit import apply
         plan=apply(copy.deepcopy(plan),self.project.settings.insert_frequency)
+        from .football_motion import arrange,camera,animated,active as is_motion
+        arrange(plan,self.project)
         if not draft and self.project.settings.insert_frequency!='none' and self.project.profile.startswith(('uz_combat','ru_combat')):
             from .goals import unresolved
             if any(unresolved(b) for b in self.project.blocks):raise ValueError('Проверьте боевые вставки или выберите «Оставить ведущего» перед экспортом.')
@@ -266,7 +270,7 @@ class Engine:
         normalize_encoded_orientation(base,self.cancel)
         self.check();self.log('Собираю игровые вставки, наезды до 120% и анимацию…')
         args=['-y','-threads','2','-display_rotation:v:0','0','-noautorotate','-i',base];fl=[];v='0:v';inputs=1
-        windows=zoom_windows(plan.duration,plan.inserts) if s.zoom else []
+        windows=camera(plan,p.profile) if s.zoom else []
         intro_head=next((m['end']-m['start'] for m in plan.media if m.get('kind')=='disclaimer'),0)
         windows=[w for w in windows if w[0]>=intro_head]
         if windows:
@@ -310,7 +314,7 @@ class Engine:
                     from .framing import asset_filter
                     filt,x,y=asset_filter(card,self.cache,self.cancel)
                 args+=['-threads','1','-ss',card.source_in,'-i',card.asset]
-            elif s.animate_cards and __import__('hockey_editor.football_motion',fromlist=['active']).active(card,p.profile):
+            elif animated(card,s) and is_motion(card,p.profile):
                 from .football_motion import sequence,position,FPS,FRAMES
                 image=sequence(card,self.cache)/'%02d.png';x,y=position(card)
                 args+=['-framerate',str(FPS),'-i',image]
@@ -321,9 +325,9 @@ class Engine:
                 filt=f'trim=duration={length:.6f},setpts=PTS-STARTPTS,format=rgba'
             edge=min(.35 if shorts and card.asset else .25,length/3)
             divider=card.title in ('СМЕНА МАТЧА','ИТОГИ ВЫПУСКА') or __import__('hockey_editor.football_motion',fromlist=['fullscreen']).fullscreen(card)
-            animate=(s.transitions if divider or (shorts and card.asset) else s.animate_cards) and card.title!='ПОДПИСКА'
+            animate=not is_motion(card,p.profile) and (s.transitions if divider or (shorts and card.asset) else s.animate_cards) and card.title!='ПОДПИСКА'
             if animate:filt+=f',fade=t=in:d={edge:.6f}:alpha=1,fade=t=out:st={length-edge:.6f}:d={edge:.6f}:alpha=1'
-            if s.wobble and not divider and card.title!='ПОДПИСКА' and not (shorts and card.asset):filt+=f",rotate='0.00349*sin(2*PI*t/4+{i})':ow=iw:oh=ih:c=none"
+            if s.wobble and not is_motion(card,p.profile) and not divider and card.title!='ПОДПИСКА' and not (shorts and card.asset):filt+=f",rotate='0.00349*sin(2*PI*t/4+{i})':ow=iw:oh=ih:c=none"
             fl.append(f'[{inputs}:v]{filt},setpts=PTS+{card.start:.6f}/TB[card{i}]');inputs+=1
             xpos=str(x);ypos=str(y)
             if shorts and not card.asset and card.title!='РАЗБОР МАТЧА' and split_spans:
@@ -331,7 +335,7 @@ class Engine:
                 with Image.open(image) as artwork:lower=min(1130-artwork.height,float(y)+70)
                 active=panel_motion(plan,s.transitions)
                 ypos=f'{y}+({lower}-{y})*({active})'
-            if s.wobble and not divider and card.title!='ПОДПИСКА' and not (shorts and card.asset):
+            if s.wobble and not is_motion(card,p.profile) and not divider and card.title!='ПОДПИСКА' and not (shorts and card.asset):
                 xpos+=f'+3*sin(2*PI*(t-{card.start:.6f})/3.7+{i})'
                 ypos+=f'+2*sin(2*PI*(t-{card.start:.6f})/4.3+{i})'
             if animate and not divider and not (shorts and card.asset):ypos+=f'+16*pow(max(0,1-(t-{card.start:.6f})/{edge:.6f}),2)+16*pow(max(0,1-({card.end:.6f}-t)/{edge:.6f}),2)'
