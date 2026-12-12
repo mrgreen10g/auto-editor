@@ -174,6 +174,10 @@ class Engine:
             plan.cards=editorial(plan.cards,block,plan.lines,[b.title for b in p.blocks if b.kind=='analysis'])
             from .football_editorial import REVISION
             plan.football_cards_revision=REVISION
+            # A spoken promo in an analysis is initially a text annotation.
+            # Bind it before the review baseline is recorded, as for intro/outro.
+            from .telegram_cues import bind_promos
+            bind_promos(plan,p,block)
             from .football_tracking import track
             track(plan,p,self.cancel,self.log)
         from .review import attach,preserve_edits

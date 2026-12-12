@@ -3,6 +3,17 @@ import re
 from .timeline import Card
 from .uzbek import norm
 
+def bind_promos(plan,project,block):
+    asset=project.assets.get('telegram')
+    if not asset or project.profile!='uz_football' or block.kind!='analysis':return
+    for card in plan.cards:
+        if card.title!='ТЕЛЕГРАМ' or card.asset or card.line<0 or card.review_id:continue
+        if str(card.line) in block.card_overrides:continue
+        annotation=block.speech_cards.get(str(card.line),{})
+        if annotation.get('title')=='ТЕЛЕГРАМ' and card.text==annotation.get('text'):
+            card.asset=asset
+
+
 def ensure(plan,project):
     asset=project.assets.get('telegram','')
     if not project.profile.startswith('uz_') or not asset:return plan

@@ -90,3 +90,18 @@ class FootballBroadcastTests(unittest.TestCase):
         self.assertTrue(row['needs_review'])
         self.assertIsNone(uncertain_double_recap(*args,0,[]))
         self.assertIsNone(uncertain_double_recap(*args,1,[(4,6)]))
+
+    def test_middle_promo_binds_the_selected_presenter_asset_before_save(self):
+        from hockey_editor.telegram_cues import bind_promos
+        from hockey_editor.review import attach,remove_old_subtitles
+        self.b.script="Qo‘shimcha ma’lumot Telegram kanalida."
+        self.b.speech_cards={'0':dict(title='ТЕЛЕГРАМ',text='Telegram')}
+        self.p.assets={'telegram':'fixture.mp4'}
+        c=Card(0,4,'ТЕЛЕГРАМ','Telegram',line=0)
+        q=Plan(0,5,[(0,5)],[Line("Telegram kanalida",0,4)],[],[c],[],5)
+        bind_promos(q,self.p,self.b)
+        self.assertEqual(c.asset,'fixture.mp4')
+        attach(q,self.b,self.p)
+        data=q.to_dict()
+        remove_old_subtitles(data)
+        self.assertIn('fixture.mp4',[row['asset'] for row in data['cards']])
