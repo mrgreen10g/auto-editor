@@ -35,6 +35,21 @@ class DirectorTests(unittest.TestCase):
         fixture=styled(Card(0,4,'РАЗБОР МАТЧА','Rovers — United'),self.p)
         self.assertGreaterEqual(frame(fixture).width,1100)
         self.assertEqual(frame(fixture,0).getbbox(),None)
+    def test_shorts_dont_disable_long_motion_on_template_switch(self):
+        from hockey_editor.profiles import apply_profile
+        for presenter in ('said','sardor'):
+            project=Project()
+            apply_profile(project,'uz_football_shorts',presenter)
+            self.assertFalse(project.settings.wobble)
+            apply_profile(project,'uz_football',presenter)
+            self.assertTrue(project.settings.wobble)
+            for choice in (True,False):
+                project.settings.wobble=choice
+                apply_profile(project,'uz_football_shorts',presenter)
+                self.assertFalse(project.settings.wobble)
+                apply_profile(project,'uz_football',presenter)
+                self.assertEqual(project.settings.wobble,choice)
+
     def test_lower_third_starts_after_divider(self):
         q=self.plan(['Rovers — United'])
         q.cards=[Card(0,4,'РАЗБОР МАТЧА','Rovers — United'),Card(0,.8,'СМЕНА МАТЧА','Rovers — United')]

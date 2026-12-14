@@ -52,6 +52,12 @@ def apply_profile(project,profile,presenter=None):
         return
     previous_profile=project.profile
     was_short=project.profile.endswith('_shorts')
+    # Shorts turn motion off. Do not copy that default into a long episode
+    # or overwrite an explicit long-format choice on a round trip.
+    if previous_profile=='uz_football':
+        project._uz_long_wobble=project.settings.wobble
+    if profile=='uz_football' and (was_short or hasattr(project,'_uz_long_wobble')):
+        project.settings.wobble=getattr(project,'_uz_long_wobble',True)
     if profile.endswith('_shorts'):
         project.settings.width,project.settings.height=1080,1920
         if profile.startswith('uz_') and not (was_short and previous_profile.startswith('uz_')):
