@@ -42,7 +42,10 @@ class Scripted:
                 item=dict(id=i,show='none',role='analysis',ref=-1,focus='')
                 item.update(self.choices.get(i,{}))
                 items.append(item)
-            value=dict(items=items+[dict(id=1000,role='analysis',show='full')])
+            spec=payload['response_format']['schema']['properties']['items']
+            assert spec['required']==[str(row['id']) for row in data['rows']]
+            value=dict(items={str(item['id']):item for item in items})
+            value['items']['1000']=dict(role='analysis',show='full')
         if self.bad:value={'items':[{'role':[],'id':0}]}
         return dict(choices=[dict(message=dict(content=json.dumps(value)))])
 
@@ -210,6 +213,14 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(q.lines[1].direction['review'],'check')
         self.assertFalse(any(c.line==1 for c in q.cards))
         self.assertTrue(any('Сверьте речь' in w for w in q.warnings))
+
+    def test_review_cannot_suppress_a_different_statistic(self):
+        self.ai.changes={1:dict(show='duplicate',earlier=0)}
+        self.ai.choices[1]['ref']=-1
+        q=self.enhance()
+        self.assertIn(1,[c.line for c in q.cards])
+        self.assertEqual(q.lines[1].direction['reference'],self.lines[1])
+        self.assertFalse(q.lines[1].direction['review'])
 
     def test_overlap_baseline_stays_in_output_time(self):
         self.fact(1)

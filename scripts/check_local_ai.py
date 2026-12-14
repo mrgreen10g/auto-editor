@@ -47,7 +47,10 @@ def main():
             final,_=schedule(project,episode,parts,options,clips,choices,changes,obs)
         report['episode']=dict(stats=dict(reader.stats),choices=choices,changes=changes,final=summary(final,True))
         print('UZ EPISODE',report['episode'],flush=True)
-        assert choices and all(reader.stats[s] for s in ('outline','plan','audit'))
+        assert all(reader.stats[s] for s in ('outline','plan','audit'))
+        assert set(choices)=={0,1} and [choices[i]['ref'] for i in range(2)]==[0,1]
+        assert not any(c['show']=='duplicate' for c in changes.values())
+        assert any(c.line==1 and c.visual.get('metrics') for c in final.cards)
         (root/'local-ai-check.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print('Local AI install and inference passed.',flush=True)
 
