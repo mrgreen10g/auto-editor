@@ -1,0 +1,157 @@
+"""Local multi-stage editor for both long Uzbek football formats."""
+import copy
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from pathlib import Path
+from . import local_ai
+from .editing import validate_plan
+from .football_planner import Reader,sections,outline,select,audit
+from .football_schedule import inputs,schedule,summary,commit,intersects
+from .football_vision import observe
+from .media import Cancelled
+from .processing_cache import write_json
+from .timeline import format_time,frame
+
+
+def match_predictions(reader,plan,parts,decisions):
+    """Only retime a unique, confirmed semantic match. Never rewrite a tip."""
+    from .review import semantic_conflict,update_task_times
+    from .framing import forecast_text
+    from .uz_forecasts import features
+    base={c.get('review_id'):c for c in plan.edit_baseline['cards']}
+    protected={t['id'] for t in plan.review_items if t['status']!='pending'}
+    for part in parts:
+        b=part['block']
+        if b.kind!='analysis' or part['isolated'] or b.card_overrides or not b.script.strip():continue
+        if not all(i in decisions for i in part['ids'] if plan.lines[i].recognized.strip()):continue
+        candidates=[i for i in part['ids'] if decisions.get(i,{}).get('role')=='prediction']
+        cards=[c for c in plan.cards if c.title=='ПРОГНОЗ' and part['start']<=c.start<part['end']]
+        if len(candidates)!=1 or len(cards)!=1:continue
+        c=cards[0];i=candidates[0];line=plan.lines[i]
+        if (c.line==i or c.review_id in protected or base.get(c.review_id)!=asdict(c)
+                or c.forecast_id!=b.uid or not reader.check()):continue
+        original=copy.copy(b);original.edit_plan=None
+        reference=forecast_text(original);heard=line.recognized
+        if not reference or reference!=c.text or semantic_conflict(reference,heard,'uz'):continue
+        a,z=frame(line.start),frame(line.end)
+        if not (1<=z-a<=6 and part['start']<=a and z<=part['end']):continue
+        if intersects(a,z,plan.cards,c) or intersects(a,z,plan.inserts):continue
+        left=features(reference);right=features(heard)
+        if not any(left[k] for k in ('chance','value','winner','advance')):continue
+        if any(left[k]!=right[k] for k in ('chance','value','direction','winner','advance')):continue
+        reader.session.deadline=reader.expires
+        try:verdict=reader.session.judge(dict(script=reference,recognized=heard))
+        except Exception:
+            reader.check()
+            continue
+        if verdict.get('verdict')!='equivalent':continue
+        c.start=a;c.end=z;c.line=i
+        base[c.review_id].update(asdict(c))
+        reader.log('ИИ · Прогноз привязан к произнесённой фразе в '+format_time(a)+'.')
+    update_task_times(plan)
+
+
+def enhance(engine,plan):
+    project=engine.project
+    if project.profile!='uz_football' or not project.settings.informative_cards or not local_ai.enabled():return plan
+    log=engine.log;cancel=engine.cancel
+    if not all(key in plan.edit_baseline for key in ('cards','inserts')):
+        log('ИИ · После ручных вырезок нет исходной разметки для сравнения. Дорожка оставлена без изменений.')
+        return plan
+    try:
+        if cancel.is_set():raise Cancelled()
+        folder=Path(engine.cache)/'ai-editor'
+        parts=sections(project,plan,engine.index)
+        if not parts or not any(l.recognized.strip() for l in plan.lines):
+            log('ИИ · Нет распознанной речи для планирования.')
+            return plan
+        log('ИИ · Читаю сценарий выпуска и проверяю кадры ведущего.')
+        with local_ai.Session(cancel) as session:
+            reader=Reader(session,folder,session.config,cancel,log)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                images=pool.submit(observe,project,plan,folder,cancel,log)
+                overview=outline(reader,parts)
+                options,clips=inputs(project,plan,parts)
+                try:vision=images.result()
+                except Cancelled:raise
+                except Exception as exc:
+                    log('ИИ · Нет данных о крупности кадра. '+str(exc)[:108])
+                    vision={}
+            rows,choices=select(reader,parts,overview,plan,vision,options)
+            if not choices:
+                log('ИИ · Нет проверяемых решений. Сохранена базовая дорожка.')
+                return plan
+            reader.check()
+            log('ИИ · Собираю план графики, перебивок и наездов.')
+            source=copy.deepcopy(plan)
+            match_predictions(reader,source,parts,choices)
+            if source.cards!=plan.cards:options,clips=inputs(project,source,parts)
+            first,_=schedule(project,source,parts,options,clips,choices,{},vision)
+            draft=summary(first,project.settings.zoom)
+            log('ИИ · Повторно проверяю повторы, спорные места и пропуски в плане.')
+            corrections=audit(reader,parts,source,rows,draft)
+            result,touched=schedule(project,source,parts,options,clips,choices,corrections,vision)
+            reader.check()
+            if time.monotonic()<reader.expires:
+                local_ai.annotate(result,engine.cache,cancel,log,session=session,deadline=reader.expires)
+            reader.check()
+        if touched:
+            from .football_tracking import track
+            partial=copy.copy(result);partial.cards=list(touched.values())
+            track(partial,project,cancel,log)
+        commit(result,touched)
+        validate_plan(result)
+        final=summary(result,project.settings.zoom)
+        added=sum(bool(l.direction.get('added')) for l in result.lines)
+        links=sum(bool(l.direction.get('reference')) for l in result.lines)
+        reader.check()
+        counts=dict(reader.stats)
+        log(f'ИИ · Разобрано реплик {len(choices)} из {len(rows)}, сопоставлено со сценарием {links}. '
+            f'Новых плашек {added}, новых перебивок {len(result.inserts)-len(plan.inserts)}. '
+            f'Проверено групп {counts.get("audit",0)}.')
+        if counts.get('skipped') or counts.get('failed') or len(choices)<len(rows):
+            log('ИИ · Анализ частичный. Остальные фрагменты сохранили базовую разметку. '
+                'Повторный запуск использует готовые ответы из кеша.')
+        try:
+            write_json(folder/'director.json',dict(stats=counts,frames=len(vision),overview=overview,
+                        decisions=choices,review=corrections,draft=draft,final=final))
+        except OSError as exc:log('Не удалось записать отчёт ИИ. '+str(exc)[:88])
+        return result
+    except Cancelled:raise
+    except Exception as exc:
+        if cancel.is_set():raise Cancelled() from exc
+        log('ИИ · План оставлен без изменений. '+str(exc)[:192])
+        return plan
+
+
+def timeline_text(plan,zoom):
+    if not plan or not any(l.direction for l in plan.lines):
+        return 'В этом проекте ещё нет решений ИИ. Запустите анализ или откройте журнал обработки.'
+    from .football_motion import camera,fullscreen
+    windows=camera(plan,'uz_football') if zoom else []
+    titles={s['line_start']:s['title'] for s in plan.sections if s.get('line_count')}
+    roles=dict(analysis='Разбор',intro='Вступление',outro='Итоги',prediction='Прогноз',
+               advertisement='Реклама',false_start='Незаконченная фраза',service='Служебная речь')
+    actions=dict(side='плашка',full='полный экран',push='наезд',hold='общий план',
+                 cutaway='перебивка',none='без акцента',check='сверить со сценарием',duplicate='возможный повтор')
+    output=[]
+    for i,line in enumerate(plan.lines):
+        if i in titles:output.append('\n'+titles[i].upper()+'\n')
+        d=line.direction
+        if not d:continue
+        names=[]
+        for c in plan.cards:
+            if not (c.start<line.end and line.start<c.end):continue
+            kind='Полный экран' if fullscreen(c) else 'Плашка'
+            names.append(kind+' · '+(c.visual.get('headline') or c.title))
+        if intersects(line.start,line.end,plan.inserts):names.append('Игровая вставка')
+        if any(line.start<end and start<line.end for start,_,_,end in windows):names.append('Наезд')
+        output.append(format_time(line.start)+'   '+roles.get(d.get('role'),'Фраза')+'   ·   '+(' / '.join(names) or 'Ведущий'))
+        output.append('Речь  —  '+line.recognized)
+        if d.get('reference'):output.append('Сценарий  —  '+d['reference'])
+        action='Предложение ИИ  —  '+actions.get(d.get('requested'),'')
+        if d.get('review'):action+='   ·   Перепроверка  —  '+actions.get(d['review'],'')
+        if d.get('removed'):action+=' (повтор снят)'
+        output.append(action+'\n')
+    return '\n'.join(output)

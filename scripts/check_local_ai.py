@@ -28,6 +28,26 @@ def main():
         print('UZ DIRECTOR',actions,flush=True)
         report['football_actions']=actions
         assert any(row['show'] in ('full','side','push') and row['role']=='analysis' for row in actions.values())
+        from hockey_editor.model import Project,Block
+        from hockey_editor.timeline import Plan
+        from hockey_editor.football_planner import Reader,sections,outline,select,audit
+        from hockey_editor.football_schedule import inputs,schedule,summary
+        block=Block('Paxtakor — Nasaf',script='\n'.join(sample),language='uz',sport='football')
+        project=Project(profile='uz_football',blocks=[block])
+        episode=Plan(0,10,[[0,10]],plan.lines,[],[],[],10,edit_baseline={'cards':[],'inserts':[]})
+        parts=sections(project,episode,0)
+        obs={i:dict(frame='medium',movement='low',left='clear',light='bright') for i in range(len(sample))}
+        with local_ai.Session(cancel) as session:
+            reader=Reader(session,tmp,config,cancel,print)
+            overview=outline(reader,parts)
+            options,clips=inputs(project,episode,parts)
+            rows,choices=select(reader,parts,overview,episode,obs,options)
+            first,_=schedule(project,episode,parts,options,clips,choices,{},obs)
+            changes=audit(reader,parts,episode,rows,summary(first,True))
+            final,_=schedule(project,episode,parts,options,clips,choices,changes,obs)
+        report['episode']=dict(stats=dict(reader.stats),choices=choices,changes=changes,final=summary(final,True))
+        print('UZ EPISODE',report['episode'],flush=True)
+        assert choices and all(reader.stats[s] for s in ('outline','plan','audit'))
         (root/'local-ai-check.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print('Local AI install and inference passed.',flush=True)
 

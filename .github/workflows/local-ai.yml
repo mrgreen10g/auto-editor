@@ -4,6 +4,10 @@ on:
     branches: [work-uz-combat]
     paths:
       - 'hockey_editor/local_ai.py'
+      - 'hockey_editor/football_edit.py'
+      - 'hockey_editor/football_planner.py'
+      - 'hockey_editor/football_schedule.py'
+      - 'hockey_editor/football_vision.py'
       - 'hockey_editor/ai_config.py'
       - 'hockey_editor/ai_benchmark.py'
       - 'hockey_editor/ai_download.py'
@@ -23,7 +27,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install certifi
+      - run: python -m pip install certifi numpy==2.2.4 scipy==1.15.2 Pillow==11.1.0
       - name: Download verified model and test local Russian and Uzbek inference
         run: python scripts/check_local_ai.py
       - uses: actions/upload-artifact@v4

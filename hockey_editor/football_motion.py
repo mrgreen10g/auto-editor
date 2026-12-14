@@ -169,6 +169,18 @@ def camera(plan,profile):
     def free(a,d):
         return not any(a<end and start<d for start,end in stops) and not any(
             a<z+5 and lo<d+5 for lo,_,_,z in result)
+    from .football_director import cue
+    for line in plan.lines:
+        direction=line.direction
+        if direction.get('camera')=='hold':
+            stops.append((line.start,line.end))
+    for line in plan.lines:
+        if line.direction.get('camera')!='push':continue
+        point=cue(line,line.direction.get('focus',''))
+        limit=next((s['end'] for s in plan.sections if s['start']<=point<s['end']),plan.duration)
+        a=max(line.start,point-.15)
+        d=min(limit,plan.duration,a+4.4,line.end+.6)
+        if d-a>=3 and free(a,d):result.append((a,a+.62,d-.79,d))
     # Select a small number of held close-ups at strong spoken cues.
     for c in sorted(plan.cards,key=lambda c:(not c.visual.get('emphasis'),c.start)):
         if not active(c,profile) or fullscreen(c) or c.visual.get('scene') in ('fixture','comparison'):continue

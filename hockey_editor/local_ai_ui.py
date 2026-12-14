@@ -29,9 +29,9 @@ def show(app):
         var=tk.StringVar(value=str(config[key]));fields[key]=var
         ttk.Spinbox(row,from_=lo,to=hi,textvariable=var,width=12).grid(row=i,column=1,sticky='w',padx=8)
     row.columnconfigure(1,weight=1)
-    ttk.Label(body,text='После установки анализ работает без интернета и оплаты API.\nЭтот этап: перепроверка спорных фраз. ИИ не меняет факты, тайминги и решения пользователя.\nВстроенная установка использует CPU; перед запуском проверяется свободная память.',wraplength=700).pack(anchor='w')
+    ttk.Label(body,text='После установки анализ работает без интернета и оплаты API.\nФутбол УЗ · лонги Сардора и Саида. ИИ сопоставляет сценарий с речью, учитывает кадр, планирует графику, наезды и перебивки, затем перепроверяет результат. Ручные правки сохраняются.\nДля остальных шаблонов доступна проверка спорных фраз. Перед запуском проверяется ОЗУ.',wraplength=700).pack(anchor='w')
     active=tk.BooleanVar(value=local_ai.enabled())
-    ttk.Checkbutton(body,text='Перепроверять спорный текст после разметки',variable=active).pack(pady=10,anchor='w')
+    ttk.Checkbutton(body,text='Включить анализ ИИ и проверку спорных фраз',variable=active).pack(pady=10,anchor='w')
     status=tk.StringVar(value='Выбранная модель установлена.' if local_ai.ready() else 'Выбранная модель ещё не установлена.')
     ttk.Label(body,textvariable=status,wraplength=700).pack(fill='x',pady=8)
     messages=queue.Queue();cancel=threading.Event();state={'busy':False,'closed':False}
@@ -60,7 +60,29 @@ def show(app):
         threading.Thread(target=worker,daemon=True).start()
     buttons=ttk.Frame(footer);buttons.pack(fill='x',pady=8)
     for label,fn in [('Сохранить настройки',save),('Установить модель',lambda:start('install')),('Проверить РУ и УЗ',lambda:start('test'))]:ttk.Button(buttons,text=label,command=fn).pack(side='left',padx=(0,5))
-    ttk.Button(footer,text='Остановить',command=cancel.set).pack(anchor='w')
+    tools=ttk.Frame(footer);tools.pack(fill='x')
+    ttk.Button(tools,text='Остановить',command=cancel.set).pack(side='left',padx=(0,8))
+    def replan():
+        if app.busy or state['busy']:status.set('Дождитесь завершения обработки.');return
+        if not save():return
+        if not local_ai.enabled() or not local_ai.ready():
+            status.set('Установите модель и включите анализ ИИ.');return
+        if not app.project.settings.informative_cards:
+            status.set('Включите информационные плашки в настройках выпуска.');return
+        close()
+        app.start(False,replan=True)
+    def report():
+        from .football_edit import timeline_text
+        from tkinter.scrolledtext import ScrolledText
+        view=tk.Toplevel(w);view.title('План ИИ · фактический монтаж и предложения')
+        view.geometry('920x630');view.transient(w)
+        text=ScrolledText(view,wrap='word',font=('Segoe UI',11),padx=16,pady=12)
+        text.pack(fill='both',expand=True)
+        text.insert('1.0',timeline_text(app.plan,app.project.settings.zoom))
+        text.configure(state='disabled')
+    if app.project.profile=='uz_football':
+        ttk.Button(tools,text='Пересобрать план ИИ',command=replan).pack(side='left')
+        ttk.Button(tools,text='Посмотреть план ИИ',command=report).pack(side='left',padx=6)
     def poll():
         try:
             while True:

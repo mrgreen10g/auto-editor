@@ -1102,7 +1102,7 @@ class App(EpisodeMixin,MatchMixin):
             self.progress.configure(mode='determinate', value=100 if self.result else 0)
         self.update_summary()
 
-    def start(self, render, target=None, remote=False):
+    def start(self, render, target=None, remote=False, replan=False):
         if self.busy:
             if remote:raise ValueError('Уже идёт обработка.')
             return
@@ -1146,6 +1146,7 @@ class App(EpisodeMixin,MatchMixin):
         engine = engine_class(copy.deepcopy(self.project), self.index, self.cache_path(), self.cancel,
                         lambda msg: self.jobs.put(('log', msg)))
 
+        engine.redo_director=replan
         from .live_timeline import service
         preparation=service(self)
         warm_stop=threading.Event()

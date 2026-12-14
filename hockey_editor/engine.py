@@ -33,17 +33,24 @@ class Engine:
             from .ru_speech import prepare
             found=prepare(self.project,self.project.blocks,self.cache,self.cancel,self.log)
             speech=found[self.project.blocks[self.index].uid]
+        self.restored=False
         try:
             result=self._analyze(source_floor,speech)
-            from .telegram_cues import ensure
-            return ensure(result,self.project)
         except BoundaryReviewRequired:raise
         except AlignmentError:
             if not recover or not getattr(self,'recover_speech',True) or speech is not None:raise
             from .ru_speech import prepare
             block=self.project.blocks[self.index]
             found=prepare(self.project,[block],self.cache,self.cancel,self.log)
-            return self._analyze(0,found[block.uid])
+            result=self._analyze(0,found[block.uid])
+        from .telegram_cues import ensure
+        ensure(result,self.project)
+        if (self.project.profile=='uz_football' and not getattr(self,'defer_director',False)
+                and (not self.restored or getattr(self,'redo_director',False))):
+            from .football_edit import enhance
+            result=enhance(self,result)
+            self.save_plan(result)
+        return result
 
     def _analyze(self,source_floor=0,speech=None):
         p=self.project;p.validate(self.index);self.check()
@@ -59,6 +66,7 @@ class Engine:
             if (len(p.host_paths())>1 or p.full_video) and not restored.media:
                 from .host_media import sources,media_ranges
                 restored.media=media_ranges(p,restored,sources(p),self.cache,self.cancel,self.log)
+            self.restored=True
             return restored
         from .goals import montage_block
         block=montage_block(p,self.index,self.cache,self.cancel)
@@ -174,11 +182,12 @@ class Engine:
         plan=Plan(start,end,keep,lines,inserts,cards,list(warnings)+extra,duration,rotation)
         if len(parts)>1 or p.full_video or p.microphones:
             plan.media=media_ranges(p,plan,parts,self.cache,self.cancel,self.log)
-        from .ai_editor import analyze as ai_edit
-        reports=ai_edit(plan,block,self.cache,self.cancel,self.log,football=p.profile=='uz_football' and p.settings.informative_cards)
-        if p.profile=='uz_football' and p.settings.informative_cards:
-            from .uz_football_facts import editorial,speech_visuals
-            speech_visuals(plan,block,self.cache,reports or [])
+        directed=p.profile=='uz_football' and p.settings.informative_cards
+        if not directed:
+            from .ai_editor import analyze as ai_edit
+            ai_edit(plan,block,self.cache,self.cancel,self.log)
+        else:
+            from .uz_football_facts import editorial
             plan.cards=editorial(plan.cards,block,plan.lines,[] if isolated else [b.title for b in p.blocks if b.kind=='analysis'])
             from .football_editorial import REVISION
             plan.football_cards_revision=REVISION
@@ -195,8 +204,9 @@ class Engine:
             self.log(f'Информационные плашки на дорожке: {sum(bool(c.visual) for c in plan.cards)}; полноэкранные: {sum(c.visual.get("layout")=="full" for c in plan.cards)}.')
         from .insert_limit import apply
         apply(plan,p.settings.insert_frequency)
-        from .local_ai import annotate
-        annotate(plan,self.cache,self.cancel,self.log)
+        if not directed:
+            from .local_ai import annotate
+            annotate(plan,self.cache,self.cancel,self.log)
         self.check()
         self.save_plan(plan)
         self.log(f'Разметка готова: {len(lines)} фраз, {len(inserts)} вставок, {duration:.1f} с.')

@@ -47,7 +47,19 @@ def saved_episode(project):
     return None
 
 
-def remap_lines(plan, original):
+def remap_lines(plan, original, removed=0):
+    # The automatic originals must use the same timeline as the user edits.
+    # Otherwise trimming even a frame marks every later card as hand-edited.
+    for name in ('cards','inserts'):
+        for row in plan.edit_baseline.get(name,[]):
+            if name=='inserts':row['source_in']+=max(0,removed-row['start'])
+            row['start']=frame(max(0,row['start']-removed))
+            row['end']=frame(min(plan.duration,max(0,row['end']-removed)))
+    for task in plan.review_items:
+        for value in (task,task.get('deleted_card')):
+            if not value:continue
+            value['start']=frame(max(0,value['start']-removed))
+            value['end']=frame(min(plan.duration,max(0,value['end']-removed)))
     mapping={i:next((j for j,line in enumerate(plan.lines) if line is old),-1) for i,old in enumerate(original)}
     for card in plan.cards:
         if card.line>=0:card.line=mapping.get(card.line,-1)
@@ -80,7 +92,7 @@ def trim_overlap(plan,previous_end):
                 item.words=[dict(w,start=max(0,w['start']-trimmed),end=w['end']-trimmed) for w in item.words if w['end']>trimmed]
             if item.end-item.start>=(1/60 if name=='lines' else .15):output.append(item)
         setattr(p,name,output)
-    remap_lines(p,original)
+    remap_lines(p,original,removed)
     return p
 
 
@@ -241,7 +253,13 @@ class EpisodeEngine(Engine):
             synchronize(self.project,self.cache,self.cancel,self.log)
         restored=saved_episode(self.project)
         if restored:
-            self.log('Использую общую дорожку с сохранёнными правками.');return restored
+            self.log('Использую общую дорожку с сохранёнными правками.')
+            if self.project.profile=='uz_football' and getattr(self,'redo_director',False):
+                from .football_edit import enhance
+                restored=enhance(self,restored)
+                store_episode(self.project,restored)
+                self.save_plan(restored)
+            return restored
         runtime=assembly_project(self.project)
         snapshot=[(copy.deepcopy(b.edit_plan),b.edit_key) for b in runtime.blocks]
         try:
@@ -271,6 +289,7 @@ class EpisodeEngine(Engine):
             existing=saved_plan(runtime,i) if speech is None else None
             kwargs={'speech':speech[block.uid]} if speech is not None else {}
             engine.recover_speech=False
+            engine.defer_director=True
             p=engine.analyze(source_floor=max(0,previous-(.15 if self.project.full_video else 1)),**kwargs)
             if p.source_start<previous-1.01:
                 raise BoundaryReviewRequired('Порядок разборов не совпадает с записью: '+block.title)
@@ -299,6 +318,9 @@ class EpisodeEngine(Engine):
         if self.project.full_video and self.project.assets.get('disclaimer'):plan=prepend_disclaimer(plan,self.project.assets['disclaimer'])
         from .insert_limit import apply
         apply(plan,self.project.settings.insert_frequency)
+        if self.project.profile=='uz_football':
+            from .football_edit import enhance
+            plan=enhance(self,plan)
         store_episode(self.project,plan);self.save_plan(plan)
         self.log(f'Выпуск готов к проверке: {len(plans)} разбора, {plan.duration:.1f} с.')
         return plan

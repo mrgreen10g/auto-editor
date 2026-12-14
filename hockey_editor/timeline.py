@@ -13,6 +13,7 @@ class Line:
     review_id: str = ""
     omit: list = field(default_factory=list)
     words: list = field(default_factory=list)  # Times relative to the line, after cuts.
+    direction: dict = field(default_factory=dict)  # Relative cues survive trimming and assembly.
 
 @dataclass
 class Insert:

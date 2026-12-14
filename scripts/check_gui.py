@@ -74,7 +74,13 @@ def check():
     def descendants(widget):
         return [c for child in widget.winfo_children() for c in [child,*descendants(child)]]
     ai_buttons=[c for c in descendants(ai_window) if isinstance(c,ttk.Button)]
-    assert len(ai_buttons)==4
+    assert len(ai_buttons)==6
+    controls={button.cget('text'):button for button in ai_buttons}
+    assert 'Пересобрать план ИИ' in controls
+    controls['Посмотреть план ИИ'].invoke();root.update()
+    report=next(child for child in ai_window.winfo_children() if isinstance(child,tk.Toplevel))
+    assert report.winfo_ismapped()
+    report.destroy();root.update()
     for button in ai_buttons:
         assert button.winfo_ismapped()
         assert button.winfo_rooty()+button.winfo_height()<=ai_window.winfo_rooty()+ai_window.winfo_height()
