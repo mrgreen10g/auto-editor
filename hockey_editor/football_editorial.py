@@ -2,7 +2,7 @@
 import copy
 import re
 
-REVISION = 4
+REVISION = 5
 
 
 def concise(source, limit=110):
@@ -115,6 +115,18 @@ def decorate(cards,block,lines=None,fixtures=()):
                 c.end=min(c.end,c.start+3.4)
                 result.append(c)
                 continue
+            if owner in records and len(form)==3 and not series:
+                from .football_scenes import verify_record
+                points=next(row['points'] for row in table if row['team']==owner)
+                metrics,reason=verify_record(block,owner,t,metrics,records[owner],points)
+                if reason:
+                    data['metrics']=metrics
+                    c.review_reason=reason
+                    if not metrics:
+                        data.update(scene='fact',headline='Jamoa formasi')
+                        c.end=min(c.end,c.start+3.4)
+                        result.append(c)
+                        continue
             if (len(metrics)==1 and metrics[0]['label']==PTS and 'jadval' in t
                     and metrics[0]['value']==str(table[0]['points']-table[1]['points'])
                     and metrics[0]['value'] not in {str(r['points']) for r in table}

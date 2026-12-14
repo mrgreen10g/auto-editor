@@ -213,7 +213,7 @@ def matches(teams,text):
             found.append((a,b,team))
     return sorted(found)
 
-def group_results(block):
+def group_results(block,*,recent=True):
     """Only dated rows with an unambiguous home/away side, oldest first."""
     from datetime import datetime
     teams=block_teams(block.title);groups={}
@@ -231,7 +231,8 @@ def group_results(block):
         i=0 if sides[0] else 1
         x,y=(int(b),int(a)) if i else (int(a),int(b))
         groups.setdefault(sides[i],[]).append((day,dict(date=date[:5],opponent=names[1-i],score=f'{x}:{y}',result='W' if x>y else 'L' if x<y else 'D')))
-    return {t:[v for _,v in sorted(rows,key=lambda x:x[0])[-5:]] for t,rows in groups.items() if len(rows)>=3}
+    runs={t:[v for _,v in sorted(rows,key=lambda x:x[0])] for t,rows in groups.items() if len(rows)>=3}
+    return {t:rows[-5:] for t,rows in runs.items()} if recent else runs
 
 def _key(s):return re.sub(r"[^a-z0-9]","",norm(s)).replace("ts","s").replace("ch","c").replace('kh','x')
 def similar(name,words):

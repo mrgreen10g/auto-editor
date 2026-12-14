@@ -51,6 +51,33 @@ def season_records(script,teams):
         if len(row)==3:records[name]=row
     return records
 
+def verify_record(block,owner,speech,metrics,record,points):
+    """Check season W/D/L against dated games. Never change the transcript."""
+    from .football_story import FORM,GAMES,group_results
+    if re.search(r"so.nggi|oxirgi|o.zaro|ketma.ket|uyda|safarda|maydon|avvalgi|o.tgan|qarshi|kubog|derbi",speech):
+        return metrics,''
+    form={m['label']:m['value'] for m in metrics if m['label'] in FORM}
+    if len(form)!=3 or sum(m['label'] in FORM for m in metrics)!=3:return metrics,''
+    conflict={k for k in FORM if record[k]!=form[k]}
+    if not conflict:return metrics,''
+    games=sum(map(int,record.values()))
+    totals=[m['value'] for m in metrics if m['label']==GAMES]
+    if totals and totals!=[str(games)]:return metrics,''
+    # A season table must not be used to rewrite a different run. Require
+    # either its stated game total or the points following the three outcomes.
+    if not totals and not re.search(r"\b"+str(points)+r"\s+(?:ta )?(?:ochko|ach\w*)\b",speech):
+        return metrics,''
+    rows=group_results(block,recent=False).get(owner,[])
+    if (len(conflict)==1 and len(rows)==games and len({r['date'] for r in rows})==games
+            and all(m['value']==str(points) for m in metrics if m['label']==PTS)
+            and 3*int(record[FORM[0]])+int(record[FORM[1]])==points
+            and all(sum(r['result']==code for r in rows)==int(record[k]) for k,code in zip(FORM,'WDL'))):
+        revised=[dict(m,value=record[m['label']]) if m['label'] in conflict else m for m in metrics]
+        return revised,'Распознанное число исправлено по итогам всех матчей и таблице сценария. Сверьте с речью.'
+    # Do not draw a complete distribution from disputed numbers.
+    return ([m for m in metrics if m['label'] not in conflict],
+            'Итоги сезона расходятся со сценарием. Спорные показатели скрыты до проверки.')
+
 def corroborated_pair(text,table):
     """Two correct points and two owners, allowing one damaged club suffix."""
     if len(table)!=2 or table[0]['points']==table[1]['points']:return []

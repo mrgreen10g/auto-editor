@@ -112,6 +112,36 @@ class DirectorTests(unittest.TestCase):
         self.assertTrue(cards[0].review_reason)
         self.assertEqual(cards[0].visual['metrics'],[])
         self.assertEqual(cards[0].visual['subject'],'')
+    def test_season_record_checks_dated_games_before_repairing_one_number(self):
+        from hockey_editor.football_story import LOSS
+        self.b.script=('Rovers — 8 ochko, 3-o‘rin!\nUnited — 6 ochko, 4-o‘rin!\n'
+                       'ROVERS — JORIY LIGA STATISTIKASI\n2 ta g‘alaba!\n2 ta durang!\n1 ta mag‘lubiyat!\n')
+        text='Rovers 2 ta g‘alaba, 2 ta durang, 2 ta mag‘lubiyat bilan 8 ochko jamg‘ardi.'
+        def analyze(raw):
+            q=self.plan([raw])
+            c=editorial(enrich(self.b,q.lines,[]),self.b,q.lines)[0]
+            self.assertEqual(q.lines[0].recognized,raw)
+            return c,{m['label']:m['value'] for m in c.visual['metrics']}
+        c,values=analyze(text)
+        self.assertNotIn(LOSS,values)
+        self.assertFalse(c.visual['comparable'])
+        self.assertTrue(c.review_reason)
+        self.b.script+=('01.10.2026 — Rovers — Albion, 1:0!\n02.10.2026 — City — Rovers, 1:2!\n'
+                        '03.10.2026 — Rovers — Town, 0:0!\n04.10.2026 — FC — Rovers, 1:1!\n'
+                        '05.10.2026 — Rovers — Juventus, 1:2!\n')
+        c,values=analyze(text)
+        self.assertEqual(values[LOSS],'1')
+        self.assertIn('исправлено',c.review_reason)
+        self.assertTrue(c.visual['comparable'])
+        self.assertEqual(analyze(text.replace('Rovers','Rovers safarda'))[1][LOSS],'2')
+        # Five recent matches do not establish season totals when the
+        # source actually lists more games.
+        prefix='30.09.2026 — Rovers — Roma, 0:1!\n'
+        self.b.script=prefix+self.b.script
+        self.assertNotIn(LOSS,analyze(text)[1])
+        self.b.script=self.b.script[len(prefix):].replace('Juventus, 1:2','Juventus, 1:1')
+        self.assertNotIn(LOSS,analyze(text)[1])
+
     def test_comparison_requires_both_spoken_numbers_and_matching_owners(self):
         from hockey_editor.football_scenes import corroborated_pair
         table=[dict(team='Rovers',points=11),dict(team='United',points=9)]
