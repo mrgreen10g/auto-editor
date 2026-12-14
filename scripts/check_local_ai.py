@@ -17,6 +17,17 @@ def main():
         from hockey_editor.ai_benchmark import run
         report=run(cancel,lambda m:print(m,flush=True))
         report['install_seconds']=round(installed-start,2)
+        from hockey_editor.football_director import direct
+        from hockey_editor.timeline import Line
+        from types import SimpleNamespace
+        sample=['Mezbonlar yuqori pressing bilan himoyani yorib o‘tadi.',
+                'Jamoa beshta o‘yinda to‘rtta g‘alaba qozondi va o‘n ikkita gol urdi.']
+        plan=SimpleNamespace(lines=[Line(s,i*5,i*5+4,recognized=s) for i,s in enumerate(sample)])
+        with local_ai.Session(cancel) as session:
+            actions=direct(plan,SimpleNamespace(script=''),session,Path(tmp),config,time.monotonic()+120,cancel,print)
+        print('UZ DIRECTOR',actions,flush=True)
+        report['football_actions']=actions
+        assert any(row['show'] in ('full','side','push') and row['role']=='analysis' for row in actions.values())
         (root/'local-ai-check.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print('Local AI install and inference passed.',flush=True)
 

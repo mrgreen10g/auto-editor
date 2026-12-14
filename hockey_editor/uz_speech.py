@@ -55,6 +55,8 @@ def recognition_prompt(project):
         names='; '.join(dict.fromkeys(n for b in project.blocks for name in block_teams(b.title) for n in name_spellings(name)))
     from .uz_facts import COMBAT_TERMS
     terms=("TOP DOG, UFC, "+', '.join(COMBAT_TERMS)+", g‘alaba, mag‘lubiyat, durang, masofa, bosim, himoya, hujum") if project.profile.startswith('uz_combat') else "futbol, gol, durang, g‘alaba, zarba, hujum, himoya"
+    if project.profile=='uz_football':
+        terms="futbol, hisobida, gol urgan, gol o‘tkazgan, ochko, o‘rinda, g‘alaba, durang, mag‘lubiyat, mag‘lub bo‘lmagan, hujum, himoya, qarshi hujum, pressing"
     if project.profile.startswith('uz_hockey'):
         from .uz_hockey import clean_script
         text=clean_script('\n'.join(b.script for b in project.blocks))
@@ -63,18 +65,19 @@ def recognition_prompt(project):
         terms="NHL, KHL, xokkey, shayba, gol, overtaym, bullit, asosiy vaqt, total, fora, power play, penalty kill, zveno, darvozabon"
     from .speech_lexicon import script_names
     people=script_names(project)
+    if project.profile=='uz_football':return names[:280]+'. '+terms+'. '+people[:360]
     return names[:400]+'. '+people[:700]+'. '+terms
 
 
 def transcribe(project,cache,cancel,log):
     folder=Path(cache)/'uz-speech';folder.mkdir(parents=True,exist_ok=True);saved=folder/(recording_key(project)+'.json')
-    from .uz_refine import decoder_loop,recover_loops
+    from .uz_refine import decoder_loop,recover_loops,short_holes,fill_short_holes
     previous=json.loads(saved.read_text(encoding='utf-8')) if saved.exists() else None
     # Reuse expensive transcripts, but repair voiced holes from older releases once.
-    recovered=saved.with_suffix('.football-gaps-v1')
+    recovered=saved.with_suffix('.football-gaps-v3')
     def has_gap(rows):
         return bool(rows and (rows[0]['start']>=6 or any(b['start']-a['end']>=6 for a,b in zip(rows,rows[1:]))))
-    retry_gap=project.profile=='uz_football' and not recovered.exists() and has_gap(previous)
+    retry_gap=project.profile=='uz_football' and not recovered.exists() and (has_gap(previous) or any(short_holes(previous)))
     if previous is not None and not retry_gap and not any(decoder_loop(s['text']) for s in previous):return previous
     os.environ['HF_HUB_DISABLE_TELEMETRY']='1';os.environ['DO_NOT_TRACK']='1'
     model_dir=model_path(cancel,log)
@@ -85,9 +88,10 @@ def transcribe(project,cache,cancel,log):
     def work(model):
         if previous is not None:
             result=recover_loops(model,audio,previous,project,cancel,log)
-            if retry_gap:
+            if retry_gap and has_gap(result):
                 from .combat import recover_gaps
                 result=recover_gaps(model,audio,result,cancel,log)
+            if retry_gap:result=fill_short_holes(model,audio,result,cancel,log)
             return result
         vocabulary=recognition_prompt(project)
         result=recognize(model,audio,saved.with_suffix('.raw.json'),'uz',vocabulary,cancel,log,hotwords=vocabulary)
@@ -98,6 +102,7 @@ def transcribe(project,cache,cancel,log):
         if project.profile.startswith('uz_combat') or (project.profile=='uz_football' and has_gap(result)):
             from .combat import recover_gaps
             result=recover_gaps(model,audio,result,cancel,log)
+        if project.profile=='uz_football':result=fill_short_holes(model,audio,result,cancel,log)
         return result
     result=with_model(model_dir,work,log)
     # Empty recognition is converted to a script draft for manual review.
@@ -129,6 +134,7 @@ def name_hits(name,words,context=()):
             variants=[text]+[text[:-len(s)] for s in ('ning','dan','ga','da','ni','mi') if text.endswith(s)]
             score=max([similar(n,v) if min(len(n),len(v))>=4 else float(n==v)
                        for n in names for v in variants]+[0])
+            if text in {'bilan','qarshi','uchun','bugun','jamoa','oldin','keyin'} and text not in names:score=0
             if club in ('Manchester United','Manchester City','Coventry City'):
                 # Shared city/name words must not pass fuzzy matching alone.
                 if text in ('manchester','city','siti','united'):score=0
@@ -240,7 +246,7 @@ def spoken_summary(text):
 def recap_cue(text):
     t=norm(text)
     # A club having finished a season (yakunlab) is not an episode recap.
-    return bool(spoken_summary(t) or re.search(r'\b(?:qaytar\w*|takror\w*|xulosa|jaml\w*)\b',t) or
+    return bool(spoken_summary(t) or re.search(r'\b(?:qaytar\w*|takror\w*|xulosa|jamlaymiz|jamlasak|jamlaylik)\b',t) or
                 re.search(r'\byakun(?:laymiz|lasak|ida|iy)?\b',t) or
                 re.search(r'\b(?:demak|demek|deming|demir|demi)\b.*bugu\w*.*(?:tanlo|prognozlar|tahlil\s+qildik)',t) or
                 re.search(r"\b(?:demak|demek|demi)\b.*(?:ikki|uch|to'rt|besh)\w*\s+uchrashuv\w*\s+bo.yicha\s+(?:tanlo|prognoz)",t) or
@@ -298,6 +304,12 @@ def sections(project,segments):
     for index,b in enumerate(project.blocks):
         def is_start(segment):
             if pair_hits(b.title,segment['words']):return True
+            if project.profile=='uz_football' and 'toshkent' in norm(segment['text']):
+                # The decoder can split the first club across two windows.
+                # A local kick-off mention + a second, complete pair is sufficient.
+                if any(name_hits(team,segment['words'],block_teams(b.title)) for team in block_teams(b.title)):
+                    local=[w for w in words if segment['start']<=w['start']<segment['start']+21]
+                    if pair_hits(b.title,local):return True
             ordinal=features(segment['text'])['ordinal']
             if ordinal==-1:ordinal=len(project.blocks)-1
             if ordinal!=index:return False
@@ -347,6 +359,26 @@ def sections(project,segments):
             except ValueError:continue
             if len(recap)==len(project.blocks) and all(not c.get('needs_review') for c in recap):
                 ending=w['start'];break
+    if ending is None and project.profile=='uz_football' and len(project.blocks)>1 and project.outro.script.strip():
+        # A clipped summary often follows a clearly spoken last prediction.
+        # Require a return to a previous fixture AND a closing audience cue.
+        end=words[-1]['end']
+        late=[s for s in segments if s['start']>=max(starts[-1]+12,end*.78)]
+        cues=[s for s in late if re.search(r"prog.?[no]oz|prog.oz|tanlov",norm(s['text'])) and not re.search('telegram|kanal',norm(s['text']))]
+        for cue in reversed(cues):
+            tail=[w for w in words if w['start']>=cue['end']-.01]
+            if not re.search(r"obuna|like|layk|izoh|kom[m]?ent",norm(' '.join(w['word'] for w in tail))):continue
+            summary=bool(re.search(r"\bbugun(?:gi)?\s+(?:ikki|uch|to.rt|besh|\d+)(?:ta)?\s+prognoz(?:lar)?imiz\b",norm(cue['text'])))
+            # The first repetition may be clipped. A plural summary after
+            # a prediction and a clearly repeated fixture also identify the cut.
+            if not any(pair_hits(b.title,tail) for b in project.blocks[:-1]):
+                prior=any(0<=cue['start']-s['end']<6 and features(s['text'])['cue'] for s in late)
+                if not (summary and prior and pair_hits(project.blocks[-1].title,
+                        [w for w in tail if w['start']<cue['end']+15])):continue
+            if summary:
+                ending=cue['start']
+            else:ending=cue['end']
+            break
     if ending is None and not project.outro.script.strip():ending=words[-1]['end']
     if ending is None:raise ValueError('В речи не найден переход к итогам. Таймкоды сценария не использованы.')
     bounds=[words[0]['start'],*starts,ending,words[-1]['end']]
@@ -535,6 +567,8 @@ def synchronize(project,cache,cancel,log):
         from .host_media import sources
         duration=sum(p['duration'] for p in sources(project))
         bounds=prepare(project,segments,review=True,duration=duration)
+        from .football_evidence import MISMATCH
+        if project.intro.asr_lines and project.intro.asr_lines[0].get('review_reason')==MISMATCH:log(MISMATCH)
         log('Разделы по речи: '+', '.join(f'{v//60:02.0f}:{v%60:05.2f}' for v in bounds))
         for card in project.intro.speech_cards.values():
             if card.get('needs_review'):log('Проверьте плашку во вступлении: '+card['text']+'. Одно из названий распознано неуверенно; сборка продолжена.')
@@ -567,6 +601,10 @@ def synchronize(project,cache,cancel,log):
 
 def prepare(project,segments,review=False,duration=None):
     candidate=copy.deepcopy(project)
+    if review and project.profile=='uz_football':
+        from .football_evidence import unrelated,speech_draft
+        if unrelated(candidate,segments):
+            return speech_draft(project,segments,duration or segments[-1]['end'])
     try:
         if not segments:raise ValueError('Речь не распознана. Все интервалы предварительные.')
         bounds=_prepare(candidate,segments)

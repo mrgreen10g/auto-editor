@@ -57,7 +57,7 @@ def check_uz_motion(presenter):
   assert abs(probe(out)['duration']-8)<.1
   build=Path('build');build.mkdir(exist_ok=True)
   live=LiveCards(p,root/'live')
-  for t,label in [(1.5,'full'),(5.5,'side')]:
+  for t,label in [(1.5,'full'),(5.5,'side'),(7.6,'exit')]:
    png=build/f'football-{presenter}-{label}.png'
    run(['-y','-ss',t,'-i',out,'-frames:v','1',png])
    with Image.open(png) as im:rendered=im.convert('RGB')
@@ -65,7 +65,7 @@ def check_uz_motion(presenter):
    # Compare graphics areas with export after animation completes. Compression
    # is lossy, so measure mean pixel error rather than exact equality.
    sx,sy=rendered.width/1280,rendered.height/720
-   box=(0,0,rendered.width,rendered.height) if label=='full' else tuple(round(v*s) for v,s in zip((856,110,1256,450),(sx,sy,sx,sy)))
+   box=(0,0,rendered.width,rendered.height) if label=='full' else tuple(round(v*s) for v,s in zip((38,80,540,450),(sx,sy,sx,sy)))
    from PIL import ImageStat
    error=sum(ImageStat.Stat(ImageChops.difference(rendered.crop(box),preview.crop(box))).mean)/3
    assert error<12,(presenter,label,error)

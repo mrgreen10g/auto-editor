@@ -47,9 +47,9 @@ def scene(bridge,data):
     result['audio'].pop('file',None);result['audio'].pop('wav',None)
     from .timeline import game_transitions
     result['games']=list({(v['group_start'],v['group_end']) for v in result['layers'] if v['kind']=='game'})
-    from .football_motion import styled
+    from .football_motion import styled,normalize_pair
     def public(c):
-        row=asdict(styled(c,app.project))
+        row=asdict(normalize_pair(styled(c,app.project),app.plan.cards))
         row['visual'].pop('logos',None)
         return row
     result['cards']=[dict(id=f'card:{i}',index=i,**public(c)) for i,c in enumerate(app.plan.cards)
@@ -87,8 +87,8 @@ def artwork(bridge,data):
         c.text=str(data['text']).strip()
         if not c.text or len(c.text)>4000:raise RemoteError('Введите текст до 4000 символов.')
     c.offset_x=c.offset_y=0;c.scale=1
-    from .football_motion import RENDER_VERSION,styled
-    c=styled(c,app.project)
+    from .football_motion import RENDER_VERSION,styled,normalize_pair,timing
+    c=normalize_pair(styled(c,app.project),app.plan.cards)
     digest=hashlib.sha256(json.dumps([RENDER_VERSION,c.title,c.text,c.fixture,c.visual,app.project.profile,
         {k:identity(v) for k,v in app.project.team_logos.items()}],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     cache=Path(app.cache_path())/'mobile-live-art';cache.mkdir(parents=True,exist_ok=True)
@@ -104,7 +104,7 @@ def artwork(bridge,data):
             with Image.open(path) as im:width,height=im.size
         meta.write_text(json.dumps(dict(x=x,y=y,width=width,height=height,motion=motion)))
     result=json.loads(meta.read_text())
-    return dict(**result,image=base64.b64encode(path.read_bytes()).decode())
+    return dict(**result,seed=timing(c)[-1],layout=c.visual.get('layout'),drift=c.visual.get('drift',[0,0]),image=base64.b64encode(path.read_bytes()).decode())
 
 
 def prepare(bridge,data):

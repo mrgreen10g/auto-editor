@@ -141,12 +141,12 @@ def editorial(cards,block,lines=None,fixtures=()):
  return decorate(cards,block,lines,fixtures)
 
 
-def speech_visuals(plan,block,cache):
+def speech_visuals(plan,block,cache,reports=None):
  import json
  from pathlib import Path
  from .local_ai import enabled
  if not enabled():return
- try:rows=json.loads((Path(cache)/'ai-editor'/'speech-roles.json').read_text(encoding='utf-8'))
+ try:rows=reports if reports is not None else json.loads((Path(cache)/'ai-editor'/'speech-roles.json').read_text(encoding='utf-8'))
  except (OSError,ValueError):return
  protected={'ПРОГНОЗ','ТЕЛЕГРАМ','ПОДПИСКА','РАЗБОР МАТЧА','УСЛОВИЯ ПРОГНОЗА'}
  for row in rows:
@@ -155,8 +155,14 @@ def speech_visuals(plan,block,cache):
   line=plan.lines[i];heard=line.recognized.strip()
   if heard!=row['text'] or str(i) in block.card_overrides:continue
   if any(c.line==i and (c.title in protected or c.asset) for c in plan.cards):continue
-  title=classify(heard);data=visual(heard,title)
-  if not title or not (data['metrics'] or row.get('focus')):continue
-  data.update(speech=heard,focus=row.get('focus',''))
+  from .football_director import cue,evidence_focus
+  focus=evidence_focus(heard,row.get('focus'))
+  action=row.get('show','side')
+  if action=='none' or re.search(r'telegram|prognoz|obuna|tanlov|\?',norm(heard)):continue
+  title=classify(heard) or ('TAHLIL' if focus else '')
+  data=visual(heard,title)
+  if not title or not (data['metrics'] or focus):continue
+  data.update(speech=heard,focus=focus,direction=action,emphasis=action=='push')
+  start=cue(line,focus) if not data['metrics'] else line.start
   plan.cards=[c for c in plan.cards if c.line!=i]
-  plan.cards.append(Card(line.start,line.end,title,data['source'],line=i,visual=data))
+  plan.cards.append(Card(start,line.end,title,data['source'],line=i,visual=data))

@@ -42,9 +42,10 @@ def pulse(t,spans,animate=True):
 def zoom_at(scene,t):
     amount=0
     for a,b,c,d in scene['zoom']:
-        if a<=t<=b:amount+=(1-math.cos(math.pi*(t-a)/max(.001,b-a)))/2
-        elif b<t<c:amount+=1
-        elif c<=t<=d:amount+=(1+math.cos(math.pi*(t-c)/max(.001,d-c)))/2
+        weight=.42 if scene.get("football_camera") and b-a>=1.5 else 1
+        if a<=t<=b:amount+=weight*(1-math.cos(math.pi*(t-a)/max(.001,b-a)))/2
+        elif b<t<c:amount+=weight
+        elif c<=t<=d:amount+=weight*(1+math.cos(math.pi*(t-c)/max(.001,d-c)))/2
     return 1+(scene['settings']['zoom_max']-1)*amount
 
 def compose(scene,t,frames,defer_assets=False):
@@ -54,7 +55,8 @@ def compose(scene,t,frames,defer_assets=False):
     z=zoom_at(scene,t)
     if z>1:
         w,h=size;dx=w*(1-1/z)/2;dy=h*(1-1/z)/2
-        result=result.crop((dx,dy,w-dx,h-dy)).resize(size,Image.Resampling.BILINEAR)
+        if scene.get('football_camera'):dy*=.36
+        result=result.crop((dx,dy,w-dx,dy+h/z)).resize(size,Image.Resampling.BILINEAR)
     amount=pulse(t,scene['panels'],s['transitions'])
     if amount:result.alpha_composite(result.copy(),(0,round(65*amount/2)))
     assets={}

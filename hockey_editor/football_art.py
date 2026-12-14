@@ -46,6 +46,7 @@ def _heading(v):
     return v.get('kind','')
 
 def _points(v):
+    if v.get('recent'):return v['recent']
     if v.get('results'):return [r['result'] for r in v['results']]
     run=v.get('series')
     if run and 0<run['count']<=10:return [run['result']]*run['count']
@@ -54,73 +55,85 @@ def _points(v):
 def _rows(v):
     text=v.get('headline') or v.get('kind','')
     if v.get('formation'):text=' – '.join(map(str,v['formation']))
-    return wrap(ImageDraw.Draw(Image.new('L',(1,1))),text,font(26),312)[:3]
+    rows=wrap(ImageDraw.Draw(Image.new('L',(1,1))),text,font(34),390)
+    if len(rows)>3:rows=rows[:3];rows[-1]=rows[-1].rstrip(' ,.')+'…'
+    return rows
 
 def dimensions(v):
     if v.get('layout')=='full':return 1280,720
-    if v.get('scene')=='fixture':return min(1040,max(560,round(font(30).getlength(v['source']))+276))//2*2,142
+    if v.get('scene')=='fixture':return 1144,222
     if v.get('scene')=='pick':
-        return min(1000,max(354,round(font(29).getlength(v['source']))+124))//2*2,120+36*(len(wrap(ImageDraw.Draw(Image.new('L',(1,1))),v['source'],font(29),880))-1)
+        rows=wrap(ImageDraw.Draw(Image.new('L',(1,1))),v['source'],font(39),944)
+        return min(1080,max(496,round(max((font(39).getlength(r) for r in rows),default=0))+148))//2*2,170+46*(min(4,len(rows))-1)
     rows=_rows(v);metrics=_metrics(v);points=_points(v)
     n=len(metrics);note=v.get('period','')
-    content=max(134,font(17).getlength(_caption(v)),font(13).getlength(note))
-    if n:content=max(content,sum(max(102,min(148,font(13).getlength(LABELS.get(m['label'],m['label'].upper()))+24)) for m in metrics))
-    elif not points:content=max(content,max([font(26).getlength(row) for row in rows] or [0]))
-    if points:content=max(content,len(points)*36,225)
-    body=(85 if n else 0)+(56 if points else 0)+(0 if n or points else len(rows)*33)
-    return 2*math.ceil((min(334,content)+90)/2),2*math.ceil((body+92+(23 if note else 0))/2)
+    content=max(186,font(23).getlength(_caption(v))+24,font(17).getlength(note))
+    if n:content=max(content,{1:202,2:322,3:390,4:362}[n])
+    elif not points:content=max(content,max([font(34).getlength(row) for row in rows] or [0]))
+    if points:content=max(content,min(6,len(points))*63,268)
+    body=(116*(2 if n==4 else 1) if n else 0)+(74*math.ceil(len(points)/6) if points else 0)+(0 if n or points else len(rows)*42)
+    return 2*math.ceil((min(390,content)+108)/2),2*math.ceil((body+118+(30 if note else 0))/2)
 
-@lru_cache(maxsize=48)
-def shade(w,h,brightness):
-    y,x=np.mgrid[-1:1:complex(h),-1:1:complex(w)]
-    # Soft elliptical falloff without a hard rectangular edge.
-    alpha=np.exp(-1.95*(x*x+y*y))*(1-x**6)*(1-y**6)
+@lru_cache(maxsize=40)
+def shade(w,h,brightness,wide=False):
+    # Local, gently textured falloff. Keep the centre under the type legible
+    # even against a white shirt. Never draw a rectangular backplate.
+    y,x=np.mgrid[-1:1:complex(h),-1:1:complex(w)].astype('f')
+    alpha=np.exp(-(.57 if wide else .83)*(x*x+y*y))*(1-x**8)*(1-y**4)
+    glow=np.exp(-((x+.48)**2+(y+.34)**2)*4)
+    rgb=np.array([2,18,32])+glow[:,:,None]*[1,35,32]
     a=np.empty((h,w,4),dtype=np.uint8)
-    a[:,:,:3]=(3,21,34)
-    a[:,:,1]+=np.uint8(35*np.exp(-((x-.55)**2+(y+.6)**2)*6))
-    a[:,:,3]=np.uint8((170+brightness*13)*alpha)
+    rgb+=np.random.default_rng(w+31*h).normal(0,1.8,(h,w,1))
+    a[:,:,:3]=np.clip(rgb,0,255)
+    a[:,:,3]=np.uint8((191+brightness*15)*alpha)
     return Image.fromarray(a)
 
 def side(v,p):
     w,h=dimensions(v);im=shade(w,h,v.get('light',2)).copy();d=ImageDraw.Draw(im)
+    if v.get('key_light')=='right':im=im.transpose(Image.Transpose.FLIP_LEFT_RIGHT);d=ImageDraw.Draw(im)
     if len(v.get('silhouette',[]))>=3:
         mask=Image.new('L',(w,h),255);cut=ImageDraw.Draw(mask)
         cut.polygon([tuple(x) for x in v['silhouette']],fill=0)
-        cut.rectangle((39,24,w-39,h-24),fill=255)
-        im.putalpha(Image.composite(im.getchannel('A'),Image.new('L',(w,h)),mask.filter(ImageFilter.GaussianBlur(6))))
+        cut.rectangle((52,33,w-52,h-33),fill=255)
+        im.putalpha(Image.composite(im.getchannel('A'),Image.new('L',(w,h)),mask.filter(ImageFilter.GaussianBlur(14))))
     metrics=_metrics(v);points=_points(v);note=v.get('period','')
-    margin=42;inner=w-2*margin;shift=round((1-ease(p))*32)*(-1 if v.get('side')=='left' else 1)
-    y=40
-    slash(d,margin+shift,y-7,10,14,GOLD,4)
-    label(d,(margin+shift+16,y),_caption(v),17,MINT,inner-16,shadow=True)
-    y+=20
+    margin=54;inner=w-2*margin;shift=round((1-ease(p))*37)*(-1 if v.get('side')=='left' else 1)
+    y=48
+    slash(d,margin+shift,y-10,15,20,GOLD,6)
+    label(d,(margin+shift+23,y),_caption(v),23,MINT,inner-23,shadow=True)
+    y+=27
     if note:
-        label(d,(margin,y+5),note,13,PAPER,inner,shadow=True);y+=23
+        label(d,(margin,y+8),note,17,PAPER,inner,shadow=True);y+=30
     if metrics:
-        cell=inner/len(metrics)
+        cols=2 if len(metrics)==4 else len(metrics)
+        cell=inner/cols
         for i,m in enumerate(metrics):
-            t=ease(p,.08+i*.105)
+            t=ease(p,.08+i*.087)
             if t<=0:continue
             k=m['label'];value=m['value'];color=COLORS.get(k,GOLD)
-            x=margin+round(i*cell);top=y+round((1-t)*28);cx=x+cell/2
-            slash(d,x,top,cell-2,79,PAPER if k not in FORM else color,7)
-            label(d,(cx,top+27),value,44,INK,cell-16,'mm')
-            label(d,(cx-2,top+62),LABELS.get(k,k.upper()),14,INK,cell-12,'mm')
-            if k in (GA,GF):slash(d,x+6,top,9,24,color,3)
-        y+=85
+            x=margin+round((i%cols)*cell);top=y+round((1-t)*34)+(i//cols)*116;cx=x+cell/2
+            slash(d,x+2,top+5,cell-4,106,INK,10)
+            slash(d,x,top,cell-4,106,PAPER if k not in FORM else color,10)
+            if k not in FORM:slash(d,x+7,top,9,31,color,3)
+            if k in FORM and len(metrics)>=2:
+                # A count in a coloured disk is an aggregate, never a made-up order.
+                r=round(34*t)
+                if r>2:
+                    d.ellipse((cx-r,top+38-r,cx+r,top+38+r),fill=INK)
+                    label(d,(cx,top+37),value,39,color,57,'mm')
+            else:label(d,(cx,top+37),value,63 if cols==1 else 56,INK,cell-25,'mm')
+            label(d,(cx-4,top+83),LABELS.get(k,k.upper()),18,INK,cell-24,'mm')
+        y+=116*(2 if len(metrics)==4 else 1)
     if points:
-        step=min(39,inner/len(points))
+        cols=math.ceil(len(points)/2) if len(points)>6 else len(points)
+        step=min(65,inner/cols)
         for i,result in enumerate(points):
-            disk(d,w/2+step*(i-(len(points)-1)/2),y+22,round(step*.43*ease(p,.12+.38*i/len(points),.42)),result)
+            col=i%cols;n=min(cols,len(points)-(i//cols)*cols)
+            disk(d,w/2+step*(col-(n-1)/2),y+32+(i//cols)*74,round(step*.435*ease(p,.12+.38*i/len(points),.42)),result)
     elif not metrics:
         for i,row in enumerate(_rows(v)):
             z=ease(p,.12+i*.10)
-            if z>0:label(d,(margin+round((1-z)*25),y+14+33*i),row,26,PAPER,inner,shadow=True)
-    # A geometric reveal. Even on the first frame the visible surface is opaque.
-    edge=int(w*min(1,.08+ease(p,0,.40)))
-    if edge<w:
-        if v.get('side')=='left':im.paste((0,0,0,0),(edge,0,w,h))
-        else:im.paste((0,0,0,0),(0,0,w-edge,h))
+            if z>0:label(d,(margin+round((1-z)*25),y+17+42*i),row,34,PAPER,inner,shadow=True)
     return im
 
 @lru_cache(maxsize=1)
@@ -170,7 +183,7 @@ def pitch(im,v,p):
                 d.ellipse((x-19,y+6,x+19,y+21),fill='#093836')
                 d.ellipse((x-18,y-18,x+18,y+18),fill=GOLD if not i else MINT,outline=PAPER,width=3)
     else:
-        routes={'wing':[(.14,.36,.78,.10),(.14,.64,.78,.90)],'counter':[(.11,.65,.76,.35),(.29,.76,.87,.61)],
+        routes={'central_attack':[(.13,.53,.45,.45),(.45,.45,.86,.54)],'wing':[(.14,.36,.78,.10),(.14,.64,.78,.90)],'counter':[(.11,.65,.76,.35),(.29,.76,.87,.61)],
                 'centre':[(.18,.18,.47,.44),(.18,.82,.47,.56)],'press':[(.48,.5,.75,.5),(.58,.12,.84,.35),(.58,.88,.84,.65)]}
         for i,(a,b,c,e) in enumerate(routes.get(v.get('diagram'),[])):
             z=min(1,ease(p,.13+i*.11,.67));x,y=pt(a,b);xx,yy=pt(a+(c-a)*z,b+(e-b)*z)
@@ -195,29 +208,42 @@ def _crest(im,v,i,x,y,size):
 
 def fixture(v,p):
     w,h=dimensions(v);full=v['layout']=='full';pick=v['scene']=='pick'
-    im=stadium().copy() if full else shade(w,h,2).copy()
-    d=ImageDraw.Draw(im);names=block_teams(v['source'])
+    im=stadium().copy() if full else shade(w,h,4,True).copy()
+    d=ImageDraw.Draw(im);names=block_teams(' '.join(v['source'].split()))
     title=v['kind'];dy=round((1-ease(p))*32)
     if full:
         slash(d,490,142+dy,300,46,GOLD)
         label(d,(640,164+dy),title,22,INK,273,'mm')
-    else:label(d,(w/2,36+dy),title,16,GOLD,w-105,'mm',True)
-    y=355 if full else 84
-    if all(names) and not pick:
-        label(d,(w/2,y),'VS',43 if full else 23,GOLD,70,'mm')
-        for i,name in enumerate(names):
-            x=w*(.255+.49*i)+(1 if i else -1)*round((1-ease(p,.08+i*.10))*92)
-            label(d,(x,y),name.upper(),57 if full else 30,PAPER,w*.37 if full else w*.38-48,'mm',True)
-            _crest(im,v,i,x if full else x+(1 if i else -1)*(w*.19-6),y+129 if full else y,128 if full else 56)
     else:
-        size=56 if full else 29
-        rows=wrap(d,v['source'],font(size),w-112)
+        span=max(208,round(font(23).getlength(title))+50)
+        slash(d,(w-span)/2,26+dy,span,39,GOLD,12)
+        label(d,(w/2,45+dy),title,23,INK,span-30,'mm')
+    y=355 if full else 128
+    if all(names) and not pick:
+        label(d,(w/2,y),'VS',43 if full else 39,GOLD,74,'mm',True)
+        for i,name in enumerate(names):
+            sign=1 if i else -1
+            crest=bool(v.get('logos') and i<len(v['logos']) and v['logos'][i])
+            x=w/2+sign*((314 if full else 252 if crest else 280)+round((1-ease(p,.08+i*.10))*92))
+            space=469 if full else 376 if crest else 438
+            parts=wrap(d,name.upper(),font(43),space)
+            if not full and len(parts)==2 and font(40).getlength(name.upper())>space:
+                for j,part in enumerate(parts):label(d,(x,y-24+46*j),part,44,PAPER,space,'mm',True)
+            else:label(d,(x,y),name.upper(),57 if full else 54,PAPER,space,'mm',True)
+            _crest(im,v,i,x if full else x+sign*238,y+129 if full else y,128 if full else 104)
+    else:
+        size=56 if full else 39
+        rows=wrap(d,v['source'],font(size),w-136)
+        if len(rows)>4:rows=rows[:4];rows[-1]+='…'
         for i,row in enumerate(rows):
-            label(d,(w/2,(362 if full else 72)+i*(size+7)+round((1-ease(p,.14))*30)),row,size,PAPER,w-95,'mm',True)
+            label(d,(w/2,(310 if full else 104)+i*(size+7)+round((1-ease(p,.11+i*.045))*30)),row,size,PAPER,w-115,'mm',True)
     return im
 
 def full_scene(v,p):
     im=stadium().copy();d=ImageDraw.Draw(im)
+    if v.get('feature') or v.get('scene')=='spotlight':
+        from .football_feature_art import render
+        return render(im,v,p)
     title=v.get('subject') or _heading(v)
     kicker=_heading(v) if v.get('subject') else 'FUTBOL  /  TAHLIL'
     if v.get('scene')=='pitch':

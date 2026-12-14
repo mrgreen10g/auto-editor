@@ -56,15 +56,36 @@ def track(plan,project,cancel,log):
                             if good.sum()>=5:
                                 shift=np.median((xy-pts)[good,0,:],axis=0)
                                 flow=np.clip(np.rint(shift*1.6),-10,10).astype(int).tolist()
-                reads[path,sec]=(image,gray,face,flow)
-            image,gray,face,flow=reads[path,sec]
+                drift=[0,0];last_gray=None;last_face=None
+                # A second anchor measures the net shoulder/face displacement.
+                # Never follow a different shot or extrapolate a fast gesture.
+                offset=min(b-c.start-.12,c.end-c.start-.32,3.8)
+                if face is not None and offset>1.0:
+                    cap.set(cv2.CAP_PROP_POS_MSEC,1000*(sec+offset))
+                    last=sample()
+                    if last is not None:
+                        last_gray=cv2.cvtColor(last,cv2.COLOR_BGR2GRAY)
+                        candidates=cascade.detectMultiScale(last_gray,1.15,5,minSize=(30,30))
+                        x,y,w,h=map(int,face)
+                        for box in candidates:
+                            x1,y1,w1,h1=map(int,box)
+                            shift=np.array([x1-x+(w1-w)*.5,y1-y+(h1-h)*.5])
+                            if .76<w1/w<1.28 and np.linalg.norm(shift)<36:
+                                last_face=box
+                                drift=np.clip(np.rint(shift*.64),-12,12).astype(int).tolist()
+                                break
+                reads[path,sec]=(image,gray,face,flow,drift,last_gray,last_face)
+            image,gray,face,flow,drift,last_gray,last_face=reads[path,sec]
             v=c.visual;w,h=dimensions(v);xx,yy=position(c);x=round(xx/4)
             if face is not None:
                 fx,fy,fw,fh=map(int,face);hits.add((path,sec))
                 # Protect the face before placing the text. Keep the requested side.
-                collision=x<fx+fw+6 and x+w//4>fx-6
-                yy=min(650-h,max(46,4*(fy+fh)+22 if collision else 4*fy+fh))
-                v.update(anchor_y=yy,flow=flow)
+                boxes=[tuple(map(int,face))]
+                if last_face is not None:boxes.append(tuple(map(int,last_face)))
+                collision=any(x+10<u+r+5 and x+w//4-10>u-5 for u,_,r,_ in boxes)
+                below=max(4*(y0+h0) for _,y0,_,h0 in boxes)
+                yy=min(682-h,max(55,below+5 if collision else 4*fy+fh))
+                v.update(anchor_y=yy,flow=flow,drift=drift)
                 # The foreground mask cuts into the feathered light only.
                 # Use detected shoulder pixels instead of covering text or making a black notch.
                 if 60<fx+fw/2<260 and fw>=36:
@@ -79,7 +100,13 @@ def track(plan,project,cancel,log):
                     if body is not None and 1200<cv2.contourArea(body)<36000:
                         v['silhouette']=[[int(i)*4-xx,int(j)*4-yy] for i,j in cv2.approxPolyDP(body,1.3,True)[:,0,:]]
             roi=gray[int(yy/4):int((yy+h)/4),x:x+w//4]
-            if roi.size:v['light']=min(4,int(roi.mean()//51))
+            if roi.size:
+                level=roi.mean()
+                if last_gray is not None:
+                    finish=last_gray[int(yy/4):int((yy+h)/4),x:x+w//4]
+                    if finish.size:level=.55*level+.45*finish.mean()
+                v['light']=min(4,int(level//51))
+                v['key_light']='right' if roi[:,roi.shape[1]//2:].mean()>level else 'left'
         if reads:log(f'Свет и положение плашек проверены по кадрам: {len(reads)}. Лицо найдено: {len(hits)}.')
     except Cancelled:raise
     except Exception as e:log('Привязка к кадру недоступна. Сохранены базовые позиции плашек. '+str(e))

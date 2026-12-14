@@ -155,6 +155,9 @@ def attach(plan, block, project):
     from .framing import forecast_text
     from .shorts_cta import teaser
     optional_forecast=(project.profile.endswith('_shorts') and (teaser(project) or not forecast_text(block)))
+    if project.profile=='uz_football':
+        from .football_evidence import speech_only
+        optional_forecast=speech_only(plan.lines)
     if block.kind=='analysis' and not optional_forecast and not block.top5_rank and '_top5_' not in project.profile and not (block.sport=='combat' and not forecast_text(block)) and not any(c.title=='ПРОГНОЗ' for c in plan.cards):
         from .framing import forecast_text
         text=forecast_text(block) or block.title+' — уточните прогноз'

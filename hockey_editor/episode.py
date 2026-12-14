@@ -141,7 +141,8 @@ def combine(project,plans):
         for name in baseline:baseline[name].extend(base.get(name,[]))
         media.extend(p.media)
         video_cuts.extend(frame(t+cursor) for t in p.video_cuts)
-        if cursor>0 and not project.profile.endswith('_shorts'):
+        from .football_evidence import speech_only
+        if cursor>0 and not project.profile.endswith('_shorts') and not speech_only(p.lines):
             title='ИТОГИ ВЫПУСКА' if block.kind=='outro' else 'СМЕНА МАТЧА'
             text=('Tanlovlarni takrorlaymiz' if block.language=='uz' else 'Повторим прогнозы') if block.kind=='outro' else block.title
             cards.append(Card(cursor,frame(cursor+min(.8,p.duration)),title,text))

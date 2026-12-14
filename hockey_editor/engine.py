@@ -137,12 +137,20 @@ class Engine:
         for original,line in zip(source,lines):line.words=cut_words(original,line,start,keep)
         meta={c.path:probe(c.path) for c in block.clips}
         if any(not x['video'] for x in meta.values()):raise ValueError('Игровая вставка должна содержать видео.')
-        inserts,cards,extra=placements(block,lines,meta,duration,p.settings.insert_frequency,shorts=p.profile.endswith('_shorts'))
+        from .football_evidence import speech_only,MISMATCH
+        isolated=p.profile=='uz_football' and speech_only(lines)
+        if isolated:
+            import copy
+            block=copy.copy(block);block.title=block.script=block.forecast=''
+            inserts,cards,extra=[],[],[MISMATCH]
+            self.log(MISMATCH)
+        else:
+            inserts,cards,extra=placements(block,lines,meta,duration,p.settings.insert_frequency,shorts=p.profile.endswith('_shorts'))
         if block.kind=='analysis' and p.profile.startswith('ru_combat'):
             from .ru_combat import framing_cards as promos
             extra_cards,notes=promos(p,block,lines,duration)
             cards.extend(extra_cards);extra.extend(notes)
-        if block.kind!='analysis':
+        if block.kind!='analysis' and not isolated:
             from .framing import framing_cards
             from .review import framing_draft
             inserts=[];cards,extra=framing_draft(p,block,lines,duration)
@@ -167,11 +175,11 @@ class Engine:
         if len(parts)>1 or p.full_video or p.microphones:
             plan.media=media_ranges(p,plan,parts,self.cache,self.cancel,self.log)
         from .ai_editor import analyze as ai_edit
-        ai_edit(plan,block,self.cache,self.cancel,self.log)
+        reports=ai_edit(plan,block,self.cache,self.cancel,self.log,football=p.profile=='uz_football' and p.settings.informative_cards)
         if p.profile=='uz_football' and p.settings.informative_cards:
             from .uz_football_facts import editorial,speech_visuals
-            speech_visuals(plan,block,self.cache)
-            plan.cards=editorial(plan.cards,block,plan.lines,[b.title for b in p.blocks if b.kind=='analysis'])
+            speech_visuals(plan,block,self.cache,reports or [])
+            plan.cards=editorial(plan.cards,block,plan.lines,[] if isolated else [b.title for b in p.blocks if b.kind=='analysis'])
             from .football_editorial import REVISION
             plan.football_cards_revision=REVISION
             # A spoken promo in an analysis is initially a text annotation.
@@ -181,7 +189,7 @@ class Engine:
             from .football_tracking import track
             track(plan,p,self.cancel,self.log)
         from .review import attach,preserve_edits
-        attach(plan,block,p)
+        attach(plan,p.blocks[self.index] if isolated else block,p)
         preserve_edits(p.blocks[self.index].edit_plan,plan)
         if p.profile=='uz_football' and p.settings.informative_cards:
             self.log(f'Информационные плашки на дорожке: {sum(bool(c.visual) for c in plan.cards)}; полноэкранные: {sum(c.visual.get("layout")=="full" for c in plan.cards)}.')
@@ -279,8 +287,9 @@ class Engine:
         windows=[w for w in windows if w[0]>=intro_head]
         if windows:
             from .zoom_expression import expression
-            z=expression(windows,s.zoom_max-1)
-            fl.append(f"[0:v]scale={cw*2}:{ch*2},zoompan=z='{z}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={cw}x{ch}:fps=30[zv]");v='zv'
+            z=expression(windows,s.zoom_max-1,p.profile=='uz_football')
+            focus_y="0.18*ih*(1-1/zoom)" if p.profile=='uz_football' else "ih/2-ih/zoom/2"
+            fl.append(f"[0:v]scale={cw*2}:{ch*2},zoompan=z='{z}':x='iw/2-iw/zoom/2':y='{focus_y}':d=1:s={cw}x{ch}:fps=30[zv]");v='zv'
         from .timeline import game_transitions
         from .shorts import panel_intervals,panel_motion
         split_spans=panel_intervals(plan) if shorts else []
@@ -321,7 +330,7 @@ class Engine:
             elif animated(card,s) and is_motion(card,p.profile):
                 from .football_motion import sequence,position,FPS,FRAMES
                 image=sequence(card,self.cache)/'%02d.png';x,y=position(card)
-                args+=['-framerate',str(FPS),'-i',image]
+                args+=['-threads','1','-framerate',str(FPS),'-i',image]
                 # Resample *before* applying the 30 fps timeline offset. A 15 fps
                 # PTS otherwise truncates odd-frame starts and exposes the host
                 # one or two frames before the end of full-screen scenes.
@@ -336,6 +345,9 @@ class Engine:
             animate=not is_motion(card,p.profile) and (s.transitions if divider or (shorts and card.asset) else s.animate_cards) and card.title!='ПОДПИСКА'
             if animate:filt+=f',fade=t=in:d={edge:.6f}:alpha=1,fade=t=out:st={length-edge:.6f}:d={edge:.6f}:alpha=1'
             if s.wobble and not is_motion(card,p.profile) and not divider and card.title!='ПОДПИСКА' and not (shorts and card.asset):filt+=f",rotate='0.00349*sin(2*PI*t/4+{i})':ow=iw:oh=ih:c=none"
+            if is_motion(card,p.profile):
+                from .football_motion import filter_motion
+                filt,x,y=filter_motion(card,x,y,animated(card,s),s.wobble)
             offset=str(round(card.start*30)) if is_motion(card,p.profile) else f'{card.start:.6f}/TB'
             fl.append(f'[{inputs}:v]{filt},setpts=PTS+{offset}[card{i}]');inputs+=1
             xpos=str(x);ypos=str(y)

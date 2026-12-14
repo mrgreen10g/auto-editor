@@ -6,7 +6,9 @@ from .timeline import frame
 def exclusive(cards):
     priority={'ТЕЛЕГРАМ':5,'ПОДПИСКА':5,'ПРОГНОЗ':4,'РАЗБОР МАТЧА':3}
     accepted=[];omitted=[]
-    for _,original in sorted(enumerate(cards),key=lambda v:(-priority.get(v[1].title,1),v[1].start,v[0])):
+    def weight(c):
+        return priority.get(c.title,2 if c.visual.get('feature') or c.visual.get('results') else 1)
+    for _,original in sorted(enumerate(cards),key=lambda v:(-weight(v[1]),v[1].start,v[0])):
         intervals=[(original.start,original.end)]
         for busy in accepted:
             if original.visual.get('design')=='football-motion-1' and busy.visual.get('design')=='football-motion-1' and original.visual.get('layout')==busy.visual.get('layout')=='side' and original.visual.get('side')!=busy.visual.get('side'):continue

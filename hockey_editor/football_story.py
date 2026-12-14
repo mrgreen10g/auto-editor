@@ -35,6 +35,44 @@ TACTICS=[
 def clean(text):
     s=re.sub(r"(?<=\w)\s+'(?=\w)","'",norm(' '.join(text.split())))
     s=re.sub(r"\bo'rnida\b","o'rinda",s)
+    s=re.sub(r"\bo'o'n\b","o'n",s)
+    # A truncated tens word is ambiguous. Suppress the isolated units digit.
+    s=re.sub(r"\bo'o\s+(?:bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz)(?:ta)?\b","",s)
+    s=re.sub(r"\bgo'(?=urib|urgan)","gol ",s)
+    s=re.sub(r"\b(\d{1,2})\s*[-–]\s*da (?=lig|o'yin|uchrashuv)",r"\1 ta ",s)
+    s=re.sub(r"\b(?:ligga|lig)\b","liga",s)
+    s=re.sub(r"\bo'on\b","o'n",s)
+    s=re.sub(r"\bo'n\s*-?\s*to'?rta{1,2}(?= (?:uchrashuv|o'yin))","o'n to'rtta",s)
+    s=re.sub(r"\bo'n\s*-\s*tortta(?= (?:uchrashuv|o'yin))","o'n to'rtta",s)
+    s=re.sub(r"\bsak(?:zi|iz)ta(?= g'alaba)","sakkizta",s)
+    s=re.sub(r"\bmag'iyot(?= (?:qildi|qayd))","mag'lubiyat",s)
+    s=re.sub(r"\bo'n to (?=g'alaba)","o'n ta ",s)
+    s=re.sub(r"\b(?:bechta|beshta|beshti|beshda|benchti)\b","beshta",s)
+    s=re.sub(r"\b(?:o'tiz|o'rtiz)(?= |ta\b)","o'ttiz",s)
+    s=re.sub(r"\b(o'ttiz|yigirma|qirq|o'n) \1\b",r"\1",s)
+    s=re.sub(r"\bo'(?:on|un)(?=bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz|\s)","o'n ",s)
+    s=re.sub(r"\b(?:biti|bitda)(?= ma.lub)","bitta",s)
+    s=re.sub(r"\b(?:o'n|yigirma|o'ttiz) (?:to'r|to'ri)(?= ach)",lambda m:m[0].split()[0]+" to'rt",s)
+    s=re.sub(r"\b(?:uchashuv|uch oshuv|uchrashi)(?=da|lar|ning|\b)","uchrashuv",s)
+    s=re.sub(r"\b(?:durayma|durayn|duray|durangma)\b","durang",s)
+    s=re.sub(r"\b(?:mavlubiyat|malubiyat|ma'lubiyat)","mag'lubiyat",s)
+    s=re.sub(r"\b(?:otaqazgan|o'tqizgan|o'tkazgan)\b","o'tkazgan",s)
+    s=re.sub(r"\b(?:o'on|o'n)(?=bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz)","o'n ",s)
+    s=re.sub(r"\b(o'n|yigirma|o'ttiz|qirq|bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz)(?=a?ch[kq]|ochko)",r"\1 ",s)
+    s=re.sub(r"\b(?:ach[kq][uoa]\w*|achiq[ou]\w*|achquv\w*)\b","ochko",s)
+    s=re.sub(r"\b(ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz|o'n)da (?=go'?l\b)",r"\1 ta ",s)
+    s=re.sub(r"\bo'(\d+)ach[kq]\w*",r"\1 ochko",s)
+    s=re.sub(r"\bno'l\b","nol",s)
+    s=re.sub(r"\b(ikki|uch|bir|to'rt|besh|nol)(?:yu|uv|u|\s+-?u)\s+-?(bir|ikki|uch|nol)(?=\s+(?:hi|so|sa))",lambda m:digits(m[1])+':'+digits(m[2]),s)
+    s=re.sub(r"\b(ikki|uch|bir|to'rt|besh|nol)\s*-\s*(\d)(?=\s+(?:hi|so|sa))",lambda m:digits(m[1])+':'+m[2],s)
+    s=re.sub(r"\bachqiqo\b","ochko",s)
+    s=re.sub(r"\botis to'r(?= ochko)","o'ttiz to'rt",s)
+    s=re.sub(r"\b(10|20|30|40|50|60|70|80|90) bitta\b",lambda m:str(int(m[1])+1)+" ta",s)
+    s=re.sub(r"\bo'nitortta\b","o'n to'rtta",s)
+    s=re.sub(r"\byetkinchi o'rindi","yettinchi o'rinda",s)
+    s=re.sub(r"\b(olti|yetti)sida (?=go'l)",r"\1 ta ",s)
+    s=re.sub(r"\bgo'l o'otqazgan","gol o'tkazgan",s)
+    s=re.sub(r"\b(\d) -(\d) so[bp]ida",r"\1:\2 hisobida",s)
     s=ORDINAL.sub(lambda m:ORD[m[1]],s)
     s=re.sub(r"\b(?:ma'lub|maqlub)(?=iyat)","mag'lub",s)
     s=re.sub(r"\b(?:durrang|durra|turay|dunoy)\b","durang",s)
@@ -52,13 +90,17 @@ def clean(text):
     s=re.sub(r"\bo'qazgan\b","o'tkazgan",s)
     s=re.sub(r"\b(?:o'tqazmagan|o'tkazmagan|o'tkazilmagan)\b","o'tkazmagan",s)
     s=re.sub(r"\bbitnayam\s+go'l\b","birorta gol",s)
-    s=re.sub(r"\b(o'n|yigirma|o'ttiz|qirq|ellik|oltmish|yetmish|sakson|to'qson) bitta\b",r"\1 bir ta",s)
+    s=re.sub(r"\b(o'n|yigirma|o'ttiz|qirq|ellik|oltmish|yetmish|sakson|to'qson)\s+bitta\b",r"\1 bir ta",s)
     s=re.sub(r"\bqirqita\b","qirqta",s)
     s=re.sub(r"\bo'tqaz(?!ma)\w*","o'tkazgan",s)
     s=re.sub(r"\bg[o‘']+'?l\b","gol",s)
     s=re.sub(r"\b(ikki|uch|bir|to'rt|besh|nol)\s*[-— ]\s*(ikki|uch|bir|to'rt|besh|nol)(?=\s+hisob)",lambda m:digits(m[1])+':'+digits(m[2]),s)
     s=re.sub(r"(?<=liga )uchashuv","uchrashuv",s)
+    s=re.sub(r"\b(\d+)\s*-\s*(\d+)(?=\s+hisob)",r"\1:\2",s)
     s=digits(s)
+    s=re.sub(r"(\d+) (?:ta )?(?:liga )?(?:o'yin|uchrashuv)\w*",r"\1 ta uchrashuv",s)
+    s=re.sub(r"(\d+) (?:ta )?urilgan va (\d+) (?:ta )?o'tkazilgan gol",r"\1 ta urilgan gol va \2 ta o'tkazilgan gol",s)
+    s=re.sub(r"(\d+) (?:ta )?gol (urgan|urib),? (?:ammo |lekin |va )(\d+) (?:ta )?o'tkazgan",r"\1 ta gol \2 va \3 ta gol o'tkazgan",s)
     s=re.sub(r'(\d+)\s*[-—.]\s*(?=o.rin|tur\b|daqiqa|ta\b)',r'\1 ',s)
     s=re.sub(r"(\d+) (?:ta )?(?:liga |o'zaro )?(?:bahs|match|uchrashuv)\w*",r"\1 ta uchrashuv",s)
     s=re.sub(r'(\d+) (?:ta )?(?:javobsiz|ham) gol',r'\1 ta gol',s)
@@ -71,6 +113,7 @@ def facts(text,kind):
     if kind=='EHTIMOL VA XAVF' or re.search(CAUTION,s):return []
     # Exclude clock times and the trailing half of scores from quantity parsing.
     if re.search(r"soat|vaqt",s):s=re.sub(r"\d{1,2}:\d\d","",s)
+    if re.search(r"o'rindan.+o'rin.+(?:play|pley)|kamida.+gol.+(?:mumkin|taxmin)|ta (?:uchrashuv|o'yin).*tahlil qil",s):return []
     if 'hisob' in s and not re.search(r"soat|vaqt|sxema",s):
         s=re.sub(r"(?<![\d-])(\d)\s*[-— ]\s*(\d)(?![\d-])(?=\s+hisob)",r"\1:\2",s)
     scores=re.findall(r"\b\d{1,2}:\d{1,2}(?=\b|ga\b|da\b|dan\b|ni\b)",s)
@@ -88,6 +131,17 @@ def facts(text,kind):
         items=[m for m in items if m['label'] not in (GA,GF)]+[dict(label=GA,value='0')]
     if re.search(r"gol ura olma|gol urmagan|golni bekor|yutgan emas",s):
         items=[m for m in items if m['label'] not in (GF,WIN)]
+    # Uzbek negative suffixes must not turn a clean run into a defeat.
+    if re.search(r"mag'lubiyat(?:i|ga)? (?:yo'q|uchrama)|mag'lubiyatsiz|mag'lub bo'lma|yutqazma",s):
+        items=[m for m in items if m['label']!=LOSS]
+        if re.search(r"\d+ ta uchrashuv",s):items.append(dict(label=LOSS,value='0'))
+    if re.search(r"durang\w* yo'q",s):
+        items=[m for m in items if m['label']!=DRAW]+[dict(label=DRAW,value='0')]
+    if re.search(r"go'?lsiz (?:durang|yakun)",s) and not scores:items.append(dict(label='Hisob',value='0:0'))
+    if re.search(r"gol o'tkazma|gol o'tkazilma",s):
+        items=[m for m in items if m['label'] not in (GF,GA)]+[dict(label=GA,value='0')]
+    for m in re.finditer(r"(\d+) (?:ta |marta )?mag'lub bo'l(?:gan|di)\b",s):items.append(dict(label=LOSS,value=m[1]))
+    for m in re.finditer(r"(\d+) (?:ta |marta )?(?:yutqazdi|yutqazgan)\b",s):items.append(dict(label=LOSS,value=m[1]))
     diff=re.search(r"to'plar farqi\s+(plus|minus|\+|-)\s*(\d+)",s)
     if diff:items.append(dict(label='To‘plar farqi',value=('+' if diff[1] in ('+','plus') else '−')+diff[2]))
     return list({(m['label'],m['value']):m for m in items}.values())
@@ -96,11 +150,30 @@ def topic(text,kind,ai=''):
     s=norm(text)
     s=re.sub("nazorata","nazorati",s)
     s=re.sub(r"\bqaniyatlardan|\bqarovatlardan","qanotlardan",s)
+    for pattern,label in (
+        (r"mag.lubiyatsiz|mag.lub bo.lma|mag.lubiyatga uchrama|yutqazma","Mag‘lubiyatsiz seriya"),
+        (r"quruq g.alaba","Quruq g‘alaba"),(r"golsiz durang|go.lsiz durang","Golsiz durang"),
+        (r"o.z maydon\w*.{0,55}kuchli raqib","Uyda kuchli raqibga qarshi"),
+        (r"uy\w*.{0,20}safar","Uy va safar natijalari"),
+        (r"pley.?off|play.?off","Pley-off uchun kurash"),
+        (r"birinchi (?:gol|bo.lib gol)","Birinchi gol"),
+        (r"himoya\w*.{0,20}ixcham","Ixcham himoya"),
+        (r"hali uchrashishmagan|birinchi to.qnashuv","Ilk uchrashuv"),
+        (r"safar\w*.{0,40}g.alaba","Safardagi g‘alaba"),
+        (r"gol (?:urolmagan|ura olmagan)","Golsiz o‘yin"),
+        (r"himoyada (?:xicham|ixcham)","Ixcham himoya"),
+        (r"derbi","Derbi"),(r"bo.sh (?:zona|hudud)","Bo‘sh hududlar"),
+        (r"hujum\w*.*(?:faol|kuchli)","Hujumdagi faollik"),
+        (r"uy muxlis","Muxlislar qo‘llab-quvvatlashi")):
+        if re.search(pattern,s):return label,''
+    if re.search(r"markaz\w*.{0,20}hujum",s):
+        return 'Markazdan hujum','central_attack' if not re.search(r"emas|yo'q|qilmay|bo'lmay",s) else ''
     for pattern,label,diagram in TACTICS:
         if re.search(pattern,s):
             return label,diagram if not re.search(r"emas|yo'q|qilmay|bo'lmay",s) else ''
     # Model suggestions have to be a short literal excerpt, never generated numbers.
-    if ai and ai in text and 2<=len(ai.split())<=6 and not re.search(r"\d",ai):return ai,''
+    from .football_evidence import evidence_focus
+    if evidence_focus(text,ai):return ai,''
     if re.search(r"himoyada.*tartib",s):return 'Himoyadagi tartib',''
     if re.search(r"barqaror",s):return 'Barqarorlik',''
     if re.search(r"g.alaba yo.q",s):return 'G‘alabasiz seriya',''
@@ -111,11 +184,20 @@ def matches(teams,text):
     for team in teams:
         if not team:continue
         hits=football_positions(team,text,teams)
+        if not hits:
+            from .team_names import football_aliases
+            # A decoder separates hyphens and case suffixes from the club.
+            for alias in football_aliases(team,teams):
+                if not alias or len(alias)<4:continue
+                pattern=r"\s*[-–—]\s*".join(map(re.escape,alias.split('-')))
+                match=re.search(r"(?<!\w)"+pattern+r"(?:ning|ni|ga|gi|da|dan|es[ad]a?|ligi|ysi)?(?!\w)",text,re.I)
+                if match and ('-' in alias or match[0].casefold()!=alias.casefold()):
+                    hits=[match.span()];break
         if not hits and len(_key(team))>=5:
             # One damaged vowel or ASR case suffix. Require a unique club match.
             for m in re.finditer(r"[\w'‘’]+",text):
-                key=_key(m[0])
-                if len(key)<5:continue
+                key=re.sub(r"(?:tasi|asi|ning|dan)$","",_key(m[0]))
+                if len(key)<5 or key in {'bilan','uchun','jamoa','ammo','qarshi','keyin','oldin','tomon','safar','bugun','bunda','misol'}:continue
                 choices=[t for t in teams if t and similar(t,[key])]
                 if choices==[team]:hits=[m.span()];break
             if not hits and len(_key(team))>8:
@@ -136,19 +218,22 @@ def group_results(block):
     from datetime import datetime
     teams=block_teams(block.title);groups={}
     pattern=r"^\s*(\d{2}[./]\d{2}[./]\d{4})\s*[—–-]\s*(.+?)\s+(\d{1,2})\s*[:-]\s*(\d{1,2})\s+([^!\r\n]+)"
-    for m in re.finditer(pattern,block.script,re.M):
+    # Accept both "A 2:1 B" and "A — B, 2:1" without splitting Al-... names.
+    script=re.sub(r'^(\s*\d{2}[./]\d{2}[./]\d{4}\s*[—–-]\s*)(.+?)\s+[—–-]\s+([^,\r\n]+),\s*(\d{1,2}:\d{1,2})',r'\1\2 \4 \3',block.script,flags=re.M)
+    for m in re.finditer(pattern,script,re.M):
         date,left,a,b,right=m.groups()
         try:day=datetime.strptime(date.replace('/','.'),'%d.%m.%Y')
         except ValueError:continue
         names=[left.strip(' .!'),right.strip(' .!')]
-        sides=[next((t for t in teams if norm(t)==norm(name)),None) for name in names]
+        from .team_names import football_aliases
+        sides=[next((t for t in teams if norm(name) in map(norm,football_aliases(t,teams))),None) for name in names]
         if sum(bool(t) for t in sides)!=1:continue
         i=0 if sides[0] else 1
         x,y=(int(b),int(a)) if i else (int(a),int(b))
         groups.setdefault(sides[i],[]).append((day,dict(date=date[:5],opponent=names[1-i],score=f'{x}:{y}',result='W' if x>y else 'L' if x<y else 'D')))
     return {t:[v for _,v in sorted(rows,key=lambda x:x[0])[-5:]] for t,rows in groups.items() if len(rows)>=3}
 
-def _key(s):return re.sub(r"[^a-z0-9]","",norm(s)).replace("ts","s").replace("ch","c")
+def _key(s):return re.sub(r"[^a-z0-9]","",norm(s)).replace("ts","s").replace("ch","c").replace('kh','x')
 def similar(name,words):
     key=_key(name)
     return len(key)>=4 and any(w and (w.startswith(key) or SequenceMatcher(None,key,w[:len(key)]).ratio()>=.79) for w in words)
@@ -157,7 +242,7 @@ def anchored_runs(block,lines):
     """Locate a narrated run by *several* opponents, not a single club mention."""
     found={};used=set()
     for team,rows in group_results(block).items():
-        candidates=[]
+        candidates=[];announced=[]
         for i,line in enumerate(lines):
             if not line.text or i in used or str(i) in block.card_overrides:continue
             local=' '.join(l.text for l in lines[i:] if l.start<line.start+23)
@@ -165,15 +250,26 @@ def anchored_runs(block,lines):
             words+=[a+b+c for a,b,c in zip(words,words[1:],words[2:])]+[a+b for a,b in zip(words,words[1:])]
             if not re.search(r"hisob|sobida|durang|ma[gq]?.?lub|yutqaz|\d:\d",norm(local)):continue
             hits={r['opponent'] for r in rows if similar(r['opponent'],words)}
+            if len(hits)==1:
+                # A club plus a second phonetic opponent is stronger than one bare match.
+                for row in rows:
+                    key=_key(row['opponent'])
+                    if len(key)>=5 and any(SequenceMatcher(None,key,w[:len(key)]).ratio()>=.73 for w in words):
+                        hits.add(row['opponent'])
             if len(hits)<2:continue
             first=list(map(_key,line.text.split()))
             first.extend([a+b for a,b in zip(first[:4],first[1:5])])
-            cue=similar(team,first[:5]+first[-4:]) and re.search(r"uchrashuv|o.tsak|qaraysak",norm(line.text)) and re.search(r"so.ng|so.ing|oxirgi|o.tsak",norm(line.text))
+            own=bool(matches([team],line.text))
+            cue=own and re.search(r"natijalar|musobaqa|o.tsak",norm(line.text))
+            cue=cue or similar(team,first[:5]+first[-4:]) and re.search(r"uchrashuv|o.tsak|qaraysak",norm(line.text)) and re.search(r"so.ng|so.ing|oxirgi|o.tsak",norm(line.text))
+            if cue:announced.append(i)
             if cue or any(similar(r['opponent'],first) for r in rows):
                 candidates.append(i)
         if candidates:
-            first=candidates[0]
-            index=next((i for i in candidates if lines[i].end-lines[i].start>=2.1 and lines[i].start-lines[first].start<10),first)
+            # An opponent can occur in the previous club's summary. Prefer
+            # an explicit introduction in this same lookahead window.
+            first=next((i for i in announced if lines[i].start-lines[candidates[0]].start<23),candidates[0])
+            index=next((i for i in candidates if i>=first and lines[i].end-lines[i].start>=2.1 and lines[i].start-lines[first].start<10),first)
             found[index]=(team,rows);used.add(index)
     return found
 
@@ -198,7 +294,9 @@ def collect(block,lines,cards):
         existing=[c for c in result if c.line==i]
         if any(c.asset or c.visual.get('sport')!='football' or c.visual.get('source')!=c.text for c in existing):continue
         kind=classify(line.text)
-        if i not in runs and (existing or not (facts(line.text,kind) or topic(line.text,kind)[1]) or re.search(r'telegram|prognoz|obuna|soat|\?',norm(line.text))):continue
+        headline,diagram=topic(line.text,kind)
+        topical=bool(diagram or (headline and headline.casefold()!=kind.casefold() and headline!='Safardagi o‘yin'))
+        if i not in runs and (existing or not (facts(line.text,kind) or topical) or re.search(r'telegram|prognoz|obuna|soat|\?',norm(line.text))):continue
         if not existing:
             title=kind or 'O‘YIN STATISTIKASI'
             data=visual(line.text,title)
@@ -207,4 +305,25 @@ def collect(block,lines,cards):
             c=existing[0] if existing else result[-1]
             c.visual['run_team'],c.visual['results']=runs[i]
             c.review_reason=c.review_reason or 'Серия из датированных результатов сценария. Сверьте счета с речью.'
+    # Revisit a confirmed chronological run at the last named opponent.
+    # A season total alone cannot supply an ordering of wins and losses.
+    for index,(team,rows) in runs.items():
+        last=rows[-1]
+        for j in range(index+1,len(lines)):
+            line=lines[j];elapsed=line.start-lines[index].start
+            if elapsed>28:break
+            if elapsed<7 or line.end-line.start<1.6 or j in runs or str(j) in block.card_overrides:continue
+            local=list(map(_key,line.text.split()))
+            local=local+[a+b for a,b in zip(local,local[1:])]
+            if not similar(last['opponent'],local):continue
+            old=[c for c in result if c.line==j]
+            if any(c.asset or c.review_id or c.visual.get('sport')!='football' or c.visual.get('direction') for c in old):continue
+            heard={m['value'] for m in facts(line.text,'X') if m['label']=='Hisob'}
+            if heard and heard!={last['score']}:continue
+            data=visual(line.text,'SO‘NGGI NATIJALAR')
+            data.update(recent=[r['result'] for r in rows],run_team=team)
+            result=[c for c in result if c.line!=j]
+            result.append(Card(line.start,min(line.start+4.4,line.end),'SO‘NGGI NATIJALAR',data['source'],line=j,
+                               visual=data,review_reason='Порядок результатов взят из датированных матчей сценария.'))
+            break
     return result

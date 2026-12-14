@@ -10,7 +10,7 @@ from .media import probe, run, audio_stream, Cancelled
 from .host_media import identity
 
 CHUNK = 60
-VERSION = 'live-source-2'
+VERSION = 'live-source-3'
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -142,7 +142,7 @@ def build(project, plan, root, cancel, log=lambda _:None):
     head=next((m['end']-m['start'] for m in plan.media if m.get('kind')=='disclaimer'),0)
     scene=dict(width=720 if short else 1280,height=1280 if short else 720,duration=plan.duration,
         host=host,layers=layers,sources=sources,panels=panel_intervals(plan) if short else [],
-        zoom=[w for w in camera(plan,project.profile) if w[0]>=head] if s.zoom else [],
+        football_camera=project.profile=='uz_football',zoom=[w for w in camera(plan,project.profile) if w[0]>=head] if s.zoom else [],
         captions=caption_events(plan) if enabled(project) else [],settings=asdict(s))
     log('Готовлю звуковую дорожку; видео повторно не собирается.')
     scene['audio']=prepare_audio(project,plan,scene,root,cancel)

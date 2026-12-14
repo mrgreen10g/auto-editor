@@ -142,7 +142,12 @@ FOOTBALL = {
  'Hull': ('Hull','Hall','Hull City','Халл'),
  'Tottenham': ('Tottenham','Tottenxem','Тоттенхэм'),
  'Everton': ('Everton','Эвертон'),
- 'Sunderland': ('Sunderland','Sanderlend','Сандерленд'),
+ 'Sunderland': ('Sunderland','Sanderlend','Сандерленд','Sandrland','Sanderlen'),
+ 'Union Saint-Gilloise': ('Union Saint-Gilloise','Yunion Sent-Jilluaz','Union Saint Gilles','Юнион Сент-Жиллуаз'),
+ 'Al-Ittihad': ('Al-Ittihad','Al-Ittihod','Alittihod','Alixod','Al-Altihod','Al-Altiqod','Al-Altuqarigasi','Al-Itihod','Аль-Иттихад'),
+ 'Al-Ahli': ('Al-Ahli','Alahli','Al-Axli','Аль-Ахли'),
+ 'Al-Nassr': ('Al-Nassr','Al-Nasr','Alnasir','Ан-Наср'),
+ 'Al-Shabab': ('Al-Shabab','Alshabab','Al-Shababab','Аш-Шабаб'),
  'Arsenal': ('Arsenal','Арсенал'),
  'Coventry City': ('Coventry City','Koventri Siti','Coventry','Koventri','Ковентри'),
  'Brighton': ('Brighton','Brayton','Брайтон'),
@@ -180,7 +185,9 @@ FOOTBALL = {
 from .football_names import NATIONAL
 FOOTBALL.update(NATIONAL)
 
-FOOTBALL_CONTEXT = {'Real': ('Real Madrid',), 'Yunayted': ('Manchester United','Newcastle United'),
+FOOTBALL_CONTEXT = {'Yunion': ('Union Saint-Gilloise','Union Berlin','Philadelphia Union'),
+                    'Union': ('Union Saint-Gilloise','Union Berlin','Philadelphia Union'),
+                    'Real': ('Real Madrid',), 'Yunayted': ('Manchester United','Newcastle United'),
                     'United': ('Manchester United','Newcastle United'),
                     'Siti': ('Manchester City','Coventry City','Hull'),
                     'City': ('Manchester City','Coventry City','Hull')}

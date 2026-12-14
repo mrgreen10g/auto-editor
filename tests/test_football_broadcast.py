@@ -22,12 +22,12 @@ class FootballBroadcastTests(unittest.TestCase):
         self.assertFalse(facts('13-dekabr soat 18:00','X'))
         self.assertFalse(facts('Bir gol o‘yinni o‘zgartiradi','X'))
         self.assertEqual(facts('ikki nol hisobida yengdi','X'),[{'value':'2:0','label':'Hisob'}])
-    def test_only_genuine_comparison_can_open_left(self):
+    def test_only_genuine_comparison_can_open_right(self):
         cards=self.ready(['Rovers 14 ta gol urgan.','Rovers 3-o‘rin, 33 ochko! United 13-o‘rin, 15 ochko!',
                           'Rovers 3 ochko olgan.'])
-        self.assertEqual([c.visual['side'] for c in cards],['right','left','right','right'])
+        self.assertEqual([c.visual['side'] for c in cards],['left','left','right','left'])
         self.assertEqual([m['value'] for c in cards[1:3] for m in c.visual['metrics']],['3','33','13','15'])
-        self.assertTrue(all(position(c)[0]+frame(c).width==1270 for c in (cards[0],cards[-1])))
+        self.assertTrue(all(position(c)[0]==48 for c in (cards[0],cards[-1])))
         self.assertLess(frame(cards[0]).width,frame(cards[1]).width)
     def test_no_tied_position_from_dropped_tens(self):
         a,b=self.ready(['Rovers 33 ochko bilan uchinchi o‘rinda, United 15 ochko bilan uchinchi o‘rinda.'])

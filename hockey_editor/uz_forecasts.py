@@ -12,10 +12,10 @@ def features(text):
     t=re.sub(r"\b(bir|ikki|uch)\s*(?:yarim|yarm|yam)(?:t?i?dan(?:an)?|tana|danan|dan)?\b",r'\1 yarim',t)
     t=re.sub(r'\btanan\b','dan',t)
     c=compact(t)
-    chance='x2' if re.search(r'x(?:2|ikki)|[ei]ks?ik{1,2}i|[ei]ksitga|sikki|2x',c) else '1x' if re.search(r"\b1\s*x\b|\bbir\s*(?:iks|eks)\b",t) else '12' if re.search(r"\b12(?=\s+(?:va|variant)\b|$)",t) else None
+    chance='x2' if re.search(r'x(?:2|ikki)|[ei]ks?ik{1,2}i|[ei]ksitga|exitki?ya|exitka|eksidki|sikki|2x',c) else '1x' if re.search(r"\b1\s*x\b|\bbir\s*(?:iks|eks|ix)\b|\bbrix\b",t) else '12' if re.search(r"\b12(?=\s+(?:va|variant)\b|$)",t) else None
     double=chance is not None or bool(re.search(r'yutqaz[ai]?m|ma[glq]+ubbo[l]?(?:ma|mi)',c))
     winner=bool(re.search(r'[gq]alab',c)) and not double
-    cue=bool(re.search(r'tanlo|talno|prog(?:noz|iz)|qildik|qilardik|qilaqold',c) or re.search(r'\bvar(?:i|iy)ant\w*',t))
+    cue=bool(re.search(r'tanlo|talno|prog(?:noz|iz|oz)|qildik|qilardik|qilaqold',c) or re.search(r'\bvar(?:i|iy)ant\w*',t))
     phonetic_total=bool(cue and re.search(r"\bko'l\b",t) and ("ko'p" in t or re.search(r'\bkam\b',t)))
     total='total' in t or bool(re.search(r'g[ou]i?l',c) or ('umumiy' in c and ("ko'p" in t or 'son' in c)) or phonetic_total)
     ordinal=next((n for pattern,n in ((r'\bbirinchi',0),(r'\b(?:ikkinchi|ikinchi|kinchi|erkinchi|ekin(?:chi|ji))',1),(r'\buch(?:i|ri)nchi',2),(r'\b(?:tortinchi|to.rt.inchi)',3),(r'\boxirgi',-1)) if re.search(pattern,t)),None)
@@ -28,7 +28,7 @@ def features(text):
     if value:value=float(value[1].replace(',','.'))
     else:
         value=next((n+.5 for word,n in [('bir',1),('ikki',2),('uch',3),('to.rt',4)] if re.search(r'\b'+word+r'\s+(?:yarim|butun\s+besh)',t)),None)
-    direction='under' if re.search(r'\bkam\b',t) else 'over' if "ko'p" in t else None
+    direction='under' if re.search(r'\bkam\b',t) else 'over' if "ko'p" in t or value is not None and 'yuqori' in t else None
     advance=bool(re.search(r"(?:keyingi|kengi)bosqichga(?:chiq|ot)|keyingibosqichyo.llanma",c))
     return dict(chance=chance,double=double,winner=winner,advance=advance,total=total,cue=cue,ordinal=ordinal,value=value,direction=direction)
 
@@ -110,6 +110,7 @@ def score(candidate,owner,reference,index,owners,recap=True):
     if not required or not matched:return None
     strength=matched*6+(4 if own and recap else 0)+(2 if ordinal is not None else 0)+(1 if f['cue'] else 0)
     if not recap and re.search(r'varia|qildik|qila qold',norm(candidate['text'])):strength+=3
+    if recap and expected['value'] is not None and expected['value']==f['value']:strength+=5
     if others:strength-=9
     if not recap and re.match(r'\s*(?:tanlo|talno|prognoz)' ,norm(candidate['text'])):strength+=4
     strength-=.035*(candidate['end']-candidate['start'])
@@ -125,7 +126,7 @@ def match_forecasts(segments,lo,hi,owners,references,recap=True,partial=False):
     # own words and times instead of inheriting the rejected first number.
     for unit in clauses(segments,lo,hi):
         for k,w in enumerate(unit):
-            if not re.search(r'\b(?:(?:tanlo|talno)[vy]?(?:im|yim|v|y)|prognoz(?:im|imiz))',norm(w['word'])):continue
+            if not re.search(r'\b(?:(?:tanlo|talno)[vy]?(?:im|yim|v|y)|prog(?:noz|.iz|.oz)(?:im|imiz))',norm(w['word'])):continue
             selected=unit[k:]
             if selected[-1]['end']-selected[0]['start']>24:continue
             text=' '.join(w['word'].strip() for w in selected)

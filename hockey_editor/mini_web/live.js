@@ -67,7 +67,18 @@ function drawLive(){
  if(h>w&&c.title!=='РАЗБОР МАТЧА'){for(const [a,b] of liveScene.panels){if(a<=t&&t<b){const e=Math.min(.35,(b-a)/3),amount=s.transitions?(1-Math.cos(Math.PI*Math.min(1,(t-a)/e,(b-t)/e)))/2:1;y+=(Math.min(1130-ih,y+70)-y)*amount;break}}}
  let rotation=0;if(!art.motion&&s.wobble&&!divider&&c.title!=='ПОДПИСКА'){rotation=.00349*Math.sin(2*Math.PI*elapsed/4+c.index);x+=3*Math.sin(2*Math.PI*elapsed/3.7+c.index);y+=2*Math.sin(2*Math.PI*elapsed/4.3+c.index)}
  if(!art.motion&&animate){ctx.globalAlpha=Math.max(0,Math.min(1,elapsed/edge,left/edge));if(divider)x+=1280*Math.max(0,1-elapsed/edge)**2;else y+=16*Math.max(0,1-elapsed/edge)**2+16*Math.max(0,1-left/edge)**2;}
- const motionOn=['СМЕНА МАТЧА','ИТОГИ ВЫПУСКА'].includes(c.title)?s.transitions:s.animate_cards;ctx.save();ctx.translate(x+iw/2,y+ih/2);ctx.rotate(rotation);art.motion?ctx.drawImage(art.image,((motionOn?Math.min(11,Math.floor(elapsed*15)):11)%4)*(art.width/2),Math.floor((motionOn?Math.min(11,Math.floor(elapsed*15)):11)/4)*(art.height/2),art.width/2,art.height/2,-iw/2,-ih/2,iw,ih):ctx.drawImage(art.image,-iw/2,-ih/2,iw,ih);ctx.restore();ctx.globalAlpha=1;
+ const motionOn=['СМЕНА МАТЧА','ИТОГИ ВЫПУСКА'].includes(c.title)?s.transitions:s.animate_cards;
+ let sprite=11;
+ if(art.motion){
+  const seed=art.seed||0,len=Math.max(1,Math.round(c.end*30)-Math.round(c.start*30)),n=Math.max(0,Math.round(t*30)-Math.round(c.start*30));
+  const a=Math.min(19+seed,Math.floor((len-1)/2)),b=Math.min(11+seed%4,Math.floor((len-1)/3));
+  if(motionOn)sprite=Math.max(0,Math.min(11,a?Math.floor((n+.49999)*11/a):11,b?Math.ceil((len-1-n-.49999)*11/b):11));
+  if(s.wobble&&art.layout!=='full'){
+   const phase=elapsed*(1.54+.074*seed)+seed,follow=(1-Math.cos(Math.PI*Math.min(1,elapsed*30/len)))/2;
+   rotation=.0055*Math.sin(phase*.72);x+=3.3*Math.sin(phase)+(art.drift?.[0]||0)*follow;y+=3.8*Math.cos(phase*.83)+(art.drift?.[1]||0)*follow;
+  }
+ }
+ ctx.save();ctx.translate(x+iw/2,y+ih/2);ctx.rotate(rotation);art.motion?ctx.drawImage(art.image,(sprite%4)*(art.width/2),Math.floor(sprite/4)*(art.height/2),art.width/2,art.height/2,-iw/2,-ih/2,iw,ih):ctx.drawImage(art.image,-iw/2,-ih/2,iw,ih);ctx.restore();ctx.globalAlpha=1;
  liveHits.push({card:c,x,y,w:iw,h:ih});if(editingItem?.id===c.id){ctx.strokeStyle='#55e1bc';ctx.lineWidth=3;ctx.strokeRect(x,y,iw,ih)}
  }
  paintAssetsBefore(Infinity);drawCaption(ctx,t);
@@ -117,8 +128,8 @@ function drawSources(ctx,t,w,h){
   ctx.fillStyle='#101820';ctx.fillRect(0,0,w,h);ctx.fillStyle='#fff';ctx.font='24px system-ui';ctx.fillText('Загружаю кадр…',30,50);
  }else{
   if(bufferingResume){bufferingResume=false;audio.play().catch(()=>{});}
-  let z=1;for(const [a,b,c,d] of liveScene.zoom){let amount=0;if(a<=t&&t<=b)amount=(1-Math.cos(Math.PI*(t-a)/Math.max(.001,b-a)))/2;else if(b<t&&t<c)amount=1;else if(c<=t&&t<=d)amount=(1+Math.cos(Math.PI*(t-c)/Math.max(.001,d-c)))/2;z+=(liveScene.settings.zoom_max-1)*amount;}
-  const v=frames[0],dx=v.videoWidth*(1-1/z)/2,dy=v.videoHeight*(1-1/z)/2;
+  let z=1;for(const [a,b,c,d] of liveScene.zoom){let amount=0;if(a<=t&&t<=b)amount=(1-Math.cos(Math.PI*(t-a)/Math.max(.001,b-a)))/2;else if(b<t&&t<c)amount=1;else if(c<=t&&t<=d)amount=(1+Math.cos(Math.PI*(t-c)/Math.max(.001,d-c)))/2;z+=(liveScene.settings.zoom_max-1)*amount*(liveScene.football_camera && b-a>=1.5 ? .42 : 1);}
+  const v=frames[0],dx=v.videoWidth*(1-1/z)/2,dy=v.videoHeight*(1-1/z)*(liveScene.football_camera ? .18 : .5);
   ctx.drawImage(v,dx,dy,v.videoWidth/z,v.videoHeight/z,0,0,w,h);
   for(const [a,b] of liveScene.panels){if(a<=t&&t<b){const e=Math.min(.35,(b-a)/3),amount=liveScene.settings.transitions?(1-Math.cos(Math.PI*Math.min(1,(t-a)/e,(b-t)/e)))/2:1;ctx.drawImage(v,dx,dy,v.videoWidth/z,v.videoHeight/z,0,65*amount,w,h);break;}}
   active.slice(1).forEach((row,i)=>{const src=liveScene.sources[row.source],v=frames[i+1],game=row.kind==='game',short=h>w,sub=row.title==='ПОДПИСКА',s=liveScene.settings;

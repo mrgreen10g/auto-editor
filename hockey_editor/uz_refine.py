@@ -24,13 +24,18 @@ def preferable(original,retry,profile):
     return quality(retry.get('words',[]))>=quality(original.get('words',[]))+.05
 
 
-def retry_candidates(baseline):
+def retry_candidates(baseline,football=False):
     """Keep the old eligibility/budget; change scheduling, not acceptance."""
     budget=120.
     for index,s in enumerate(baseline):
         span=s['end']-s['start'];t=norm(s['text'])
         important=bool(re.search(r'rekord|statistik|g.alab|mag.lub|nokaut|yosh|foiz|tanlo|talno|santimetr|zarba|shayba|total|fora|overtaym|bullit|murabbiy|darvozabon|tarkib|transfer|uchrashuv|o.yin|telegram|havola|tavsif',t))
-        if not important or quality(s['words'])>=.80 or not 1<=span<=20 or span>budget:continue
+        cutoff=.80
+        if football and re.search(r"ach[kq]|ochko|o.rin|durang|hisob|go.?l\b|mag.lub|g.alaba|o.t[qk]az|yutqaz|pressing",t):
+            # One uncertain unit in an otherwise fluent sentence is easy to miss.
+            important=True
+            if any(w.get('probability',1)<.58 for w in s['words']):cutoff=.93
+        if not important or quality(s['words'])>=cutoff or not 1<=span<=20 or span>budget:continue
         budget-=span
         yield index,s
 
@@ -68,7 +73,7 @@ def refine(model,audio,segments,project,cancel,log):
     prompt=recognition_prompt(project);audio_key=identity(audio)
     cache=Path(audio).parent/'refined-clauses-v2'
     pending=[]
-    for index,s in retry_candidates(baseline):
+    for index,s in retry_candidates(baseline,project.profile=='uz_football'):
         if cancel.is_set():raise Cancelled('Отменено.')
         key=hashlib.sha256(json.dumps([audio_key,project.profile,prompt,s],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
         path=cache/(key+'.json');cached=read_json(path)
@@ -103,6 +108,49 @@ def refine(model,audio,segments,project,cancel,log):
     return result
 
 
+
+def short_holes(rows):
+    # A full spoken pick can fit into three seconds. Do not retry every
+    # editing pause or sum overlapping segment lengths.
+    end=0.
+    for row in rows or ():
+        if 2.4<=row['start']-end<6:yield end,row['start']
+        end=max(end,row['end'])
+
+def fill_short_holes(model,audio,rows,cancel,log):
+    """Retry voiced omissions only, preserving all words outside each gap."""
+    gaps=list(short_holes(rows))[:6]
+    if not gaps:return rows
+    import numpy as np
+    result=list(rows)
+    with wave.open(str(audio),'rb') as wav:
+        rate=wav.getframerate()
+        for lo,hi in gaps:
+            if cancel.is_set():raise Cancelled('Отменено.')
+            # Include the spoken lead-in and next clause for context. Only
+            # words whose midpoint is inside the hole are eligible.
+            begin=max(0.,lo-3.1)
+            wav.setpos(round(begin*rate))
+            samples=np.frombuffer(wav.readframes(round((hi+7.-begin)*rate)),dtype='<i2').astype('f')/32768
+            voice=samples[round((lo-begin)*rate):round((hi-begin)*rate)]
+            step=rate//10
+            if len(voice)<step:continue
+            rms=np.sqrt(np.mean(voice[:len(voice)//step*step].reshape(-1,step)**2,axis=1))
+            if (rms>.008).mean()<.35:continue
+            log(f'Повторно проверяю короткий пропуск {lo:.1f}–{hi:.1f} с.')
+            found,_=model.transcribe(samples,language='uz',word_timestamps=True,beam_size=5,
+                                     vad_filter=False,condition_on_previous_text=False)
+            words=[]
+            for segment in found:
+                if cancel.is_set():raise Cancelled('Отменено.')
+                for w in segment.words or []:
+                    if not lo<=begin+(w.start+w.end)/2<hi:continue
+                    a,z=max(lo,begin+w.start),min(hi,begin+w.end)
+                    if z>a:words.append(dict(word=w.word,start=a,end=z,probability=w.probability))
+            text=' '.join(w['word'].strip() for w in words)
+            if len(words)<3 or quality(words)<.5 or decoder_loop(text):continue
+            result.append(dict(text=text,start=words[0]['start'],end=words[-1]['end'],words=words))
+    return sorted(result,key=lambda r:r['start'])
 
 def decoder_loop(text):
     # Not a speaker repeating a sentence: eight identical syllables with no
