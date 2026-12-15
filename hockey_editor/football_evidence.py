@@ -49,6 +49,8 @@ def speech_draft(project,segments,duration):
 
 def tokens(text):
     from .football_story import clean
+    from .uz_language import search_text
+    text=search_text(text)
     words=re.findall(r"[a-z']+|\d+(?::\d+)?",clean(text))
     return [w.strip("'") for w in words if len(w)>=4 or w.isdigit() or ':' in w or w=='gol']
 

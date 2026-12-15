@@ -5,6 +5,7 @@ stay inside the same piece of source media, even after a ripple delete.
 """
 import hashlib
 import json
+import time
 from pathlib import Path
 from .media import Cancelled
 from .processing_cache import read_json,write_json
@@ -29,11 +30,11 @@ def sample_times(project,plan):
                 break
 
 
-def observe(project,plan,folder,cancel,log):
+def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
     import cv2
     import numpy as np
     from .host_media import identity
-    samples=list(sample_times(project,plan))
+    samples=[r for r in sample_times(project,plan) if ids is None or r[0] in ids]
     if not samples:return {}
     files={path:identity(path) for _,path,*_ in samples}
     key=hashlib.sha256(json.dumps([files,samples,project.settings.mirror_host],sort_keys=True).encode()).hexdigest()
@@ -47,6 +48,7 @@ def observe(project,plan,folder,cancel,log):
     try:
         for i,path,ts,dt,rotation in samples:
             if cancel.is_set():raise Cancelled("Отменено.")
+            if time.monotonic()>=deadline:return observations
             if current!=path:
                 if cap is not None:cap.release()
                 cap=cv2.VideoCapture(path);current=path

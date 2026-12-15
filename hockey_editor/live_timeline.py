@@ -277,4 +277,10 @@ def warm_sources(project,root,cancel,stop,log=lambda _:None):
         duration=probe(path)['duration']
         for chunk in range(math.ceil(duration/CHUNK)):
             if cancel.is_set() or stop.is_set():return
+            if project.profile=='uz_football':
+                from .ai_config import free_memory
+                available=free_memory()
+                if available is not None and available<2*1024**3:
+                    log('Недостаточно свободной памяти. Продолжу подготовку предпросмотра после анализа.')
+                    return
             prepare_proxy(proxy_spec(project,row,'host',chunk,root,cancel),root,cancel)

@@ -4,7 +4,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
-from . import local_ai
+from . import local_ai,run_stats
+from .football_budget import BudgetSession,shortlist,cast
 from .editing import validate_plan
 from .football_planner import Reader,sections,outline,select,audit
 from .football_schedule import inputs,schedule,summary,commit,intersects
@@ -54,8 +55,47 @@ def match_predictions(reader,plan,parts,decisions):
 
 def enhance(engine,plan):
     project=engine.project
-    if project.profile!='uz_football' or not project.settings.informative_cards or not local_ai.enabled():return plan
+    if project.profile!='uz_football' or not project.settings.informative_cards:return plan
+    if not local_ai.enabled():
+        run_stats.note(ai_status='выключен')
+        return plan
+    return direct(engine,plan)
+
+
+def impact(plan,result,choices,changes,zoom):
+    """Count verified timeline changes. A suggestion that kept the same
+    format is neither a new card nor a rejection."""
+    from .football_motion import camera,fullscreen
+    before=set(camera(plan,'uz_football')) if zoom else set()
+    after=set(camera(result,'uz_football')) if zoom else set()
+    metrics=dict(proposed=0,added=0,full=0,clips=len(result.inserts)-len(plan.inserts),
+                 comparisons=0,rejected=0,evaluated=len(choices),
+                 zooms=max(len(before-after),len(after-before)))
+    for i,choice in choices.items():
+        line=result.lines[i]
+        action=changes.get(i,{}).get('show',choice['show'])
+        old=[c for c in plan.cards if c.line==i]
+        new=[c for c in result.cards if c.line==i]
+        if choice['role']!='analysis':continue
+        if not old and action in ('side','full','compare'):metrics['proposed']+=1
+        if not old and new:metrics['added']+=len(new)
+        if any(map(fullscreen,new)) and not any(map(fullscreen,old)):metrics['full']+=1
+        info=line.direction
+        if info.get('compared'):metrics['comparisons']+=1
+        visible=any(a<line.end and line.start<d for a,_,_,d in after)
+        accepted={'full':any(map(fullscreen,new)),'side':any(not fullscreen(c) for c in new),
+            'compare':info.get('compared'),'cutaway':info.get('inserted'),'hold':not new and not visible,
+            'push':visible and info.get('camera')=='push','duplicate':info.get('removed')}
+        if action in accepted and not accepted[action]:metrics['rejected']+=1
+    return metrics
+
+
+@run_stats.timed('ai')
+def direct(engine,plan):
+    project=engine.project
     log=engine.log;cancel=engine.cancel
+    run_stats.note(ai_status='нет подходящих реплик',calls=0,cached=0)
+    reader=session=None
     if not all(key in plan.edit_baseline for key in ('cards','inserts')):
         log('ИИ · После ручных вырезок нет исходной разметки для сравнения. Дорожка оставлена без изменений.')
         return plan
@@ -67,12 +107,24 @@ def enhance(engine,plan):
             log('ИИ · Нет распознанной речи для планирования.')
             return plan
         log('ИИ · Читаю сценарий выпуска и проверяю кадры ведущего.')
-        with local_ai.Session(cancel) as session:
+        with BudgetSession(cancel,log) as session:
             reader=Reader(session,folder,session.config,cancel,log)
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                images=pool.submit(observe,project,plan,folder,cancel,log)
+            run_stats.note(model=session.config['model'],context=session.config['context'],budget=session.config['seconds'])
+            options,clips=inputs(project,plan,parts)
+            selected=shortlist(parts,plan,options,session.config)
+            reader.fast=any(part.get('fast') for part in parts)
+            if not selected:
+                log('ИИ · Нет свободных реплик для разметки. Модель не запускалась.')
+                return plan
+            run_stats.note(ai_status='нет проверяемых решений')
+            if reader.fast:
                 overview=outline(reader,parts)
-                options,clips=inputs(project,plan,parts)
+                selected=cast(reader,parts,plan,options)
+            log(f'ИИ · Для выбора сцен отобрано реплик {len(selected)} из {len(plan.lines)}.')
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                images=pool.submit(observe,project,plan,folder,cancel,log,selected,min(reader.expires,time.monotonic()+25))
+                if not reader.fast:overview=outline(reader,parts)
                 try:vision=images.result()
                 except Cancelled:raise
                 except Exception as exc:
@@ -93,8 +145,12 @@ def enhance(engine,plan):
             corrections=audit(reader,parts,source,rows,draft)
             result,touched=schedule(project,source,parts,options,clips,choices,corrections,vision)
             reader.check()
-            if time.monotonic()<reader.expires:
-                local_ai.annotate(result,engine.cache,cancel,log,session=session,deadline=reader.expires)
+            # The batch audit already covers the relevant rows. Never start a
+            # second queue of per-card model calls in the production pass.
+            if not reader.fast and reader.check() and result.review_items:
+                subset=copy.copy(result)
+                subset.review_items=[t for t in result.review_items if t['status']=='pending'][:1]
+                local_ai.annotate(subset,engine.cache,cancel,log,session=session,deadline=reader.expires)
             reader.check()
         if touched:
             from .football_tracking import track
@@ -103,26 +159,35 @@ def enhance(engine,plan):
         commit(result,touched)
         validate_plan(result)
         final=summary(result,project.settings.zoom)
-        added=sum(bool(l.direction.get('added')) for l in result.lines)
+        measured=impact(plan,result,choices,corrections,project.settings.zoom)
+        added=measured['added']
         links=sum(bool(l.direction.get('reference')) for l in result.lines)
         reader.check()
         counts=dict(reader.stats)
+        partial=bool(counts.get('skipped') or counts.get('failed') or len(choices)<len(rows))
+        status='частичный анализ' if partial else ('ответы из кеша' if not session.calls else 'анализ завершён')
+        run_stats.note(ai_status=status,**measured)
         log(f'ИИ · Разобрано реплик {len(choices)} из {len(rows)}, сопоставлено со сценарием {links}. '
             f'Новых плашек {added}, новых перебивок {len(result.inserts)-len(plan.inserts)}. '
             f'Проверено групп {counts.get("audit",0)}.')
-        if counts.get('skipped') or counts.get('failed') or len(choices)<len(rows):
+        if partial:
             log('ИИ · Анализ частичный. Остальные фрагменты сохранили базовую разметку. '
                 'Повторный запуск использует готовые ответы из кеша.')
         try:
-            write_json(folder/'director.json',dict(stats=counts,frames=len(vision),overview=overview,
+            write_json(folder/'director.json',dict(stats=counts,impact=measured,frames=len(vision),overview=overview,
                         decisions=choices,review=corrections,draft=draft,final=final))
         except OSError as exc:log('Не удалось записать отчёт ИИ. '+str(exc)[:88])
         return result
     except Cancelled:raise
     except Exception as exc:
         if cancel.is_set():raise Cancelled() from exc
+        run_stats.note(ai_status='сохранена базовая дорожка')
         log('ИИ · План оставлен без изменений. '+str(exc)[:192])
         return plan
+    finally:
+        if reader is not None:
+            run_stats.note(calls=session.calls,nominated=reader.stats['nominated'],cached=reader.stats['cached'],failed=reader.stats['failed'],skipped=reader.stats['skipped'])
+            if session.reason:run_stats.note(ai_status=session.reason)
 
 
 def timeline_text(plan,zoom):
@@ -133,7 +198,7 @@ def timeline_text(plan,zoom):
     titles={s['line_start']:s['title'] for s in plan.sections if s.get('line_count')}
     roles=dict(analysis='Разбор',intro='Вступление',outro='Итоги',prediction='Прогноз',
                advertisement='Реклама',false_start='Незаконченная фраза',service='Служебная речь')
-    actions=dict(side='плашка',full='полный экран',push='наезд',hold='общий план',
+    actions=dict(side='плашка',compare='сравнение команд',full='полный экран',push='наезд',hold='общий план',
                  cutaway='перебивка',none='без акцента',check='сверить со сценарием',duplicate='возможный повтор')
     output=[]
     for i,line in enumerate(plan.lines):
@@ -153,5 +218,6 @@ def timeline_text(plan,zoom):
         action='Предложение ИИ  —  '+actions.get(d.get('requested'),'')
         if d.get('review'):action+='   ·   Перепроверка  —  '+actions.get(d['review'],'')
         if d.get('removed'):action+=' (повтор снят)'
+        if d.get('cleared'):action+=' (оставлен ведущий)'
         output.append(action+'\n')
     return '\n'.join(output)

@@ -3,10 +3,15 @@ import copy,hashlib,json,time
 from pathlib import Path
 from . import local_ai
 from .timeline import Card
+from .run_stats import timed
 ROLES={'intro','analysis','prediction','advertisement','outro','service','false_start'}
 
 def analyze(plan,block,cache,cancel,log,football=False):
     if not local_ai.enabled():return
+    return _analyze(plan,block,cache,cancel,log,football)
+
+@timed('ai')
+def _analyze(plan,block,cache,cancel,log,football):
     from .ai_config import configuration
     from .framing import forecast_text
     config=configuration();clean=copy.deepcopy(block);clean.edit_plan={}

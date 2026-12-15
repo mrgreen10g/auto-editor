@@ -111,6 +111,7 @@ def clean(text):
 def facts(text,kind):
     s=clean(text)
     if kind=='EHTIMOL VA XAVF' or re.search(CAUTION,s):return []
+    if re.search(r"\b(?:tanlovim|tanlovimiz|kafolat|prognozim)\w*|\b(?:qilsa|topsa|chiqsa|o'tsa|tursa|tugasa|yakunlansa|yutsa)\b",s):return []
     # Exclude clock times and the trailing half of scores from quantity parsing.
     if re.search(r"soat|vaqt",s):s=re.sub(r"\d{1,2}:\d\d","",s)
     if re.search(r"o'rindan.+o'rin.+(?:play|pley)|kamida.+gol.+(?:mumkin|taxmin)|ta (?:uchrashuv|o'yin).*tahlil qil",s):return []
@@ -138,7 +139,7 @@ def facts(text,kind):
     if re.search(r"durang\w* yo'q",s):
         items=[m for m in items if m['label']!=DRAW]+[dict(label=DRAW,value='0')]
     if re.search(r"go'?lsiz (?:durang|yakun)",s) and not scores:items.append(dict(label='Hisob',value='0:0'))
-    if re.search(r"gol o'tkazma|gol o'tkazilma",s):
+    if re.search(r"gol o'tkazma|gol o'tkazilma|darvozasini daxlsiz saqla(?:di|gan)\b",s):
         items=[m for m in items if m['label'] not in (GF,GA)]+[dict(label=GA,value='0')]
     for m in re.finditer(r"(\d+) (?:ta |marta )?mag'lub bo'l(?:gan|di)\b",s):items.append(dict(label=LOSS,value=m[1]))
     for m in re.finditer(r"(\d+) (?:ta |marta )?(?:yutqazdi|yutqazgan)\b",s):items.append(dict(label=LOSS,value=m[1]))
@@ -162,7 +163,12 @@ def topic(text,kind,ai=''):
         (r"safar\w*.{0,40}g.alaba","Safardagi g‘alaba"),
         (r"gol (?:urolmagan|ura olmagan)","Golsiz o‘yin"),
         (r"himoyada (?:xicham|ixcham)","Ixcham himoya"),
-        (r"derbi","Derbi"),(r"bo.sh (?:zona|hudud)","Bo‘sh hududlar"),
+        (r"\berta gol\b","Erta gol ehtimoli"),
+        (r"darvozasini daxlsiz saqla(?:di|gan)\b","Daxlsiz darvoza"),
+        (r"qayta pressing","Qayta pressing"),
+        (r"orqa chiziq.{0,30}bo.sh|himoya ortida.{0,20}bo.sh","Himoya ortidagi bo‘shliq"),
+        (r"uyda.{0,30}ustun|o.z maydon.{0,30}ustun","Maydon ustunligi"),
+        (r"derbi","Derbi"),(r"bo.sh (?:zona|hudud|joy)","Bo‘sh hududlar"),
         (r"hujum\w*.*(?:faol|kuchli)","Hujumdagi faollik"),
         (r"uy muxlis","Muxlislar qo‘llab-quvvatlashi")):
         if re.search(pattern,s):return label,''

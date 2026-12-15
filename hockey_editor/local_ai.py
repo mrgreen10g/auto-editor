@@ -2,6 +2,7 @@
 import hashlib,json,os,queue,secrets,socket,subprocess,threading,time,urllib.request,zipfile
 from pathlib import Path
 from . import preferences
+from .run_stats import timed
 from .ai_config import configuration,model_spec,free_memory
 
 MODEL='Qwen3-1.7B-Q4_K_M.gguf'
@@ -71,13 +72,13 @@ class Session:
             self.logfile=(home()/'runtime.log').open('w',encoding='utf-8')
             args=[str(exe),'-m',str(home()/self.spec['file']),'--host','127.0.0.1','--port',str(port),'--api-key',self.token,'-c',str(self.config['context']),'-t',str(self.config['threads']),'-tb',str(self.config['threads']),'-ngl','0','-np','1','--jinja','--reasoning-budget','0']
             self.proc=subprocess.Popen(args,stdout=self.logfile,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
-            deadline=time.monotonic()+180
+            deadline=min(time.monotonic()+180,getattr(self,'deadline',float('inf')))
             while time.monotonic()<deadline:
                 if self.cancel.is_set():raise InterruptedError('ИИ отменён.')
                 if self.proc.poll() is not None:raise ValueError('Не удалось запустить модель. Диагностика: '+str(home()/'runtime.log'))
                 try:self.request('/health',None,2);return self
                 except (OSError,ValueError):self.cancel.wait(.25)
-            raise TimeoutError('Модель не загрузилась за 180 секунд. Подробности — runtime.log в папке локального ИИ.')
+            raise TimeoutError('Истёк лимит загрузки модели. Подробности — runtime.log в папке локального ИИ.')
         except BaseException:self.__exit__(None,None,None);raise
     def request(self,path,data,timeout):
         req=urllib.request.Request(self.url+path,data=None if data is None else json.dumps(data).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+self.token})
@@ -111,8 +112,13 @@ class Session:
         LOCK.release()
 
 def annotate(plan,cache,cancel,log,force=False,session=None,deadline=None):
-    """Advisory pilot: do not resolve tasks, suppress warnings or change plans."""
     if configuration()['model']=='off' or (not force and not enabled()):return
+    if not any(t.get('status')=='pending' for t in plan.review_items):return
+    return _annotate(plan,cache,cancel,log,force,session,deadline)
+
+@timed('ai')
+def _annotate(plan,cache,cancel,log,force,session,deadline):
+    """Advisory review. Never resolve a user's pending tasks automatically."""
     tasks=[t for t in plan.review_items if t.get('status')=='pending']
     if not tasks:return
     folder=Path(cache)/'local-ai';folder.mkdir(parents=True,exist_ok=True)
@@ -129,11 +135,18 @@ def annotate(plan,cache,cancel,log,force=False,session=None,deadline=None):
         from contextlib import nullcontext
         with (Session(cancel) if session is None else nullcontext(session)) as session:
             started=time.monotonic()
+            fresh={}
             for task,stamp,path in remaining[:config['tasks']]:
+                if stamp in fresh:
+                    task['ai_review']=dict(fresh[stamp])
+                    continue
                 if cancel.is_set() or time.monotonic()-started>config['seconds']:break
                 if deadline is not None and time.monotonic()>=deadline:break
                 if deadline is not None:session.deadline=deadline
-                result=session.judge(task);task['ai_review']={**result,'input_key':stamp}
+                result=session.judge(task)
+                if not result:break
+                task['ai_review']={**result,'input_key':stamp}
+                fresh[stamp]=task['ai_review']
                 path.write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8')
                 log('ИИ: '+result['reason'])
     except Exception as e:log('Локальный ИИ не применён: '+str(e))

@@ -50,6 +50,7 @@ def footage(project,plan,part):
 
 
 def inputs(project,plan,parts):
+    from .football_angles import duel
     baseline={b.get('review_id'):b for b in plan.edit_baseline['cards'] if b.get('review_id')}
     decisions={r['id'] for r in plan.review_items if r['status']!='pending'}
     missing=set(baseline)-{c.review_id for c in plan.cards}
@@ -64,16 +65,18 @@ def inputs(project,plan,parts):
             keep=(str(index) in part['block'].card_overrides or part['block'].kind!='analysis'
                   or any(b.get('line')==i or line.start<b['end'] and b['start']<line.end for b in deleted)
                   or any(norm(label) and norm(label) in norm(line.recognized) for label in cuts))
+            paired=not keep and not part['isolated'] and len(cards)<=2 and duel(part['block'],line.recognized)
+            merge=bool(paired and len(cards)==2 and all(c.visual.get('scene')=='comparison' and not c.review_reason and not any(t['id']==c.review_id for t in plan.review_items) for c in cards))
             for c in cards:
                 v=c.visual
                 if (c.asset or c.forecast_id or c.title in LOCKED or c.review_id in decisions
                     or baseline.get(c.review_id)!=asdict(c) or not active(c,'uz_football')
                     or any(v.get(k) for k in ('feature','results','recent'))
-                    or v.get('scene')=='comparison'):
+                    or v.get('scene')=='comparison' and not merge):
                     keep=True
-            if len(cards)>1 or intersects(line.start,line.end,plan.inserts):keep=True
+            if (len(cards)>1 and not merge) or intersects(line.start,line.end,plan.inserts):keep=True
             if not cards and any(c.line!=i and c.start<=line.start and c.end>=line.end for c in plan.cards):keep=True
-            rows[i]=dict(locked=keep,footage=i in clips and not keep,
+            rows[i]=dict(locked=keep,footage=i in clips and not keep,duel=bool(paired and not keep),paired=merge,
                          card=description(cards[0]) if cards else 'gap')
     return rows,clips
 
@@ -188,6 +191,37 @@ def disagreement(part,heard,reference):
     return any(k in script and v.isdisjoint(script[k]) for k,v in measures(heard).items())
 
 
+def comparison(plan,part,i,base):
+    from .football_angles import duel
+    from .football_motion import VERSION
+    from .uz_football_facts import visual
+    from .timeline import Card
+    line=plan.lines[i]
+    if part['isolated']:return
+    data=duel(part['block'],line.recognized)
+    if not data:return
+    existing=[c for c in plan.cards if c.line==i]
+    if any(c.review_reason or c.asset or base.get(c.review_id)!=asdict(c) or
+           any(t['id']==c.review_id for t in plan.review_items) for c in existing):return
+    a=frame(max(part['start'],line.start))
+    z=frame(min(part['end'],line.end,a+5.25))
+    if z-a<2.6 or intersects(a,z,plan.inserts):return
+    if any(c.line!=i and ((c.start<z and a<c.end) or (fullscreen(c) and abs(a-c.start)<5)) for c in plan.cards):return
+    title='JAMOALAR TAQQOSLOVI'
+    v=visual(line.recognized,title)
+    v.update(design=VERSION,layout='full',scene='duel',feature='duel',metrics=[],subject='',
+             teams=data['teams'],details=data,speech=line.recognized)
+    key=hashlib.sha256((part['block'].uid+'|duel|'+str(i)+'|'+line.recognized).encode()).hexdigest()[:20]
+    if key in base or any(c.review_id==key for c in plan.cards):return
+    reason='Проверьте неточно распознанное число очков по сценарию.' if data.get('review') else line.review_reason
+    card=Card(a,z,title,v['source'],line=i,visual=v,review_id=key,review_reason=reason)
+    for old in existing:
+        plan.cards.remove(old)
+        plan.edit_baseline['cards'].remove(base[old.review_id])
+    plan.cards.append(card)
+    return card
+
+
 def schedule(project,original,parts,options,clips,decisions,changes,vision):
     plan=copy.deepcopy(original)
     base={c.get('review_id'):c for c in plan.edit_baseline['cards']}
@@ -212,6 +246,15 @@ def schedule(project,original,parts,options,clips,decisions,changes,vision):
             card=next((c for c in plan.cards if c.line==i),None)
             if disagreement(part,line.recognized,ref):
                 info['review']=action='check'
+            if (action=='compare' or (action=='full' and options[i].get('paired'))) and options[i].get('duel'):
+                merged=comparison(plan,part,i,base)
+                if merged:
+                    info['added']=not card
+                    info['compared']=True
+                    touched[merged.review_id]=merged
+                    if merged.review_reason:flag(plan,part,line,merged,ref)
+                continue
+            if options[i].get('paired'):continue
             if action=='duplicate':
                 if not card:
                     # Do not let a mistaken duplicate label suppress a new fact.
@@ -229,6 +272,14 @@ def schedule(project,original,parts,options,clips,decisions,changes,vision):
                     note='ИИ · '+format_time(line.start)+' · Сверьте речь со сценарием.'
                     if note not in plan.warnings:plan.warnings.append(note)
                 continue
+            if action=='hold' and card and card.visual.get('scene')=='fact' and not card.review_reason:
+                # A clean shot can supersede an automatic text accent, never a
+                # factual statistic, verified result, edited or reviewed cue.
+                if (not any(card.visual.get(k) for k in ('metrics','formation','diagram','series'))
+                        and card.review_id in base and not any(t['id']==card.review_id for t in plan.review_items)):
+                    plan.cards.remove(card)
+                    plan.edit_baseline['cards'].remove(base[card.review_id])
+                    info['cleared']=True
             if action=='hold' or info.get('camera')=='hold':
                 info['camera']='hold'
             elif action=='push' and project.settings.zoom:info['camera']='push'

@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
@@ -18,7 +19,7 @@ from .event_search import needs_search
 from .engine import Engine
 from .episode import EpisodeEngine,saved_episode
 from .media import Cancelled
-from . import __version__
+from . import __version__, run_stats
 from . import ui
 
 VIDEO = [('Видео', '*.mp4 *.mov *.mkv *.avi *.webm'), ('Все файлы', '*.*')]
@@ -300,6 +301,8 @@ class App(EpisodeMixin,MatchMixin):
         self.previewbutton.pack(side='left')
         self.folderbutton = ttk.Button(row, text='Показать в папке', command=self.result_folder, state='disabled')
         self.folderbutton.pack(side='left', padx=8)
+        self.statsbutton = ttk.Button(row, text='Статистика', command=lambda:run_stats.show(self))
+        self.statsbutton.pack(side='left')
         from .drive_ui import show_upload
         ttk.Button(result,text='Отправить на Google Диск…',command=lambda:show_upload(self)).pack(anchor='w',pady=(12,0))
         ttk.Label(page, text='Режим «Все разборы» соединяет блоки в один MP4 с переходами. Вступление и заключение добавим на следующем этапе.',
@@ -1155,11 +1158,15 @@ class App(EpisodeMixin,MatchMixin):
             try:warm_sources(engine.project,preparation.root,self.cancel,warm_stop)
             except Exception:pass  # Actual preparation reports actionable errors below.
         threading.Thread(target=warm,daemon=True).start()
+        stats=self.run_stats
         def work():
             try:
-                plan = engine.analyze()
+                with stats.phase('cards',engine):
+                    plan = engine.analyze()
+                    run_stats.output(plan,engine.project)
                 warm_stop.set()
                 engine.log('Тайминги найдены. Завершаю готовый предпросмотр перед открытием монтажа…')
+                preview_started=time.monotonic()
                 key=preparation.request(engine.project,plan,retry=True)
                 last=''
                 while True:
@@ -1168,6 +1175,7 @@ class App(EpisodeMixin,MatchMixin):
                     if state['status']=='error':raise ValueError('Предпросмотр: '+state['message'])
                     if state.get('message')!=last:last=state.get('message','');engine.log(last)
                     self.cancel.wait(.1)
+                stats.save('preview',time.monotonic()-preview_started)
                 self.jobs.put(('uz_project',copy.deepcopy(engine.project)))
                 self.jobs.put(('plan', plan))
                 from .review import pending
@@ -1177,7 +1185,10 @@ class App(EpisodeMixin,MatchMixin):
                 elif render and pending(plan):
                     self.jobs.put(('review_required',None))
                 elif render:
-                    self.jobs.put(('result', engine.render(plan, target)))
+                    with stats.phase('render'):
+                        result=engine.render(plan,target)
+                        run_stats.output(plan,engine.project)
+                    self.jobs.put(('result',result))
             except Cancelled:
                 self.jobs.put(('cancelled',None))
                 self.jobs.put(('log', 'Отменено. Можно изменить настройки и повторить.'))
@@ -1185,6 +1196,7 @@ class App(EpisodeMixin,MatchMixin):
                 from .alignment import BoundaryReviewRequired
                 self.jobs.put(('boundary_required' if isinstance(e,BoundaryReviewRequired) else 'error', str(e)))
             finally:
+                stats.close()
                 warm_stop.set()
                 self.jobs.put(('done', None))
 
@@ -1279,6 +1291,7 @@ class App(EpisodeMixin,MatchMixin):
                     from .notifications import emit
                     self.auto_timing_ready=False;emit(self,'cancelled','Обработка отменена.')
                 elif kind == 'done':
+                    if getattr(self,'run_stats',None):self.run_stats.close()
                     self.set_busy(False)
                     if self.plan is None and self.stage in ('analyze', 'render'):
                         self.review_summary.set('Анализ не завершён. Проверьте журнал и повторите.')

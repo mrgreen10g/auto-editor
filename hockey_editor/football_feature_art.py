@@ -9,6 +9,12 @@ def render(im,v,p):
     shift=round((1-ease(p))*60)
     slash(d,76-shift,69,18,29,GOLD,8)
     label(d,(108-shift,82),v['kind'].upper(),28,MINT,930)
+    if scene=='scoring':
+        from .football_angle_art import scoring
+        return scoring(im,v,p)
+    if scene in ('duel','scenario'):
+        from .football_angle_art import split,diagram
+        return (split if scene=='duel' else diagram)(im,v,p)
     if scene=='table':
         rows=data['table']
         if data['show_rank']:label(d,(126,180),'O‘RIN',19,PAPER,154)

@@ -502,6 +502,12 @@ def check():
         for key in ('materials', 'review', 'export', 'settings'):
             app.show_page(key)
             root.update()
+            if key=='export':
+                assert app.statsbutton.cget('text')=='Статистика'
+                app.statsbutton.invoke();root.update()
+                window=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and w.title()=='Статистика выпуска')
+                assert window.winfo_ismapped()
+                window.destroy();root.update()
             for widget in (app.primary, app.cancelbutton, app.heading, app.blockbox, app.scopebox):
                 assert widget.winfo_ismapped(), (key, str(widget), root.geometry())
                 assert widget.winfo_rootx() + widget.winfo_width() <= root.winfo_rootx() + root.winfo_width() + 1

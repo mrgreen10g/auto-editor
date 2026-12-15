@@ -151,6 +151,8 @@ class Notifier:
         except (OSError,TypeError,KeyError):self.report('Статус отправлен; не удалось сохранить ID сообщения Telegram.')
 
 def begin(app,stage):
+    from . import run_stats
+    run_stats.begin(app,stage)
     app.notification_job=uuid.uuid4().hex
     from .episode_identity import title,scope
     app.notification_title=title(app.project)+' · '+app.project.profile
@@ -163,9 +165,16 @@ def emit(app,event,text):
     notifier=getattr(app,'notifier',None)
     if notifier:
         elapsed=int(time.monotonic()-getattr(app,'notification_started',time.monotonic()))
-        notifier.emit(getattr(app,'notification_job','startup'),event,getattr(app,'notification_title','Auto Editor')+'\n'+text+f'\nПрошло: {elapsed//60} мин {elapsed%60} с.',scope=getattr(app,'notification_scope',None))
+        if event=='render' and getattr(app,'run_stats',None):
+            from .run_stats import report
+            text+='\n\n'+report(app.run_stats.stages)
+        else:
+            text+=f'\nПрошло: {elapsed//60} мин {elapsed%60} с.'
+        notifier.emit(getattr(app,'notification_job','startup'),event,getattr(app,'notification_title','Auto Editor')+'\n'+text,scope=getattr(app,'notification_scope',None))
 
 def clips_finished(app,errors):
+    from .run_stats import finish_goals
+    finish_goals(app)
     from .goals import unresolved
     from .event_search import needs_search
     blocks=[app.project.blocks[i] for i in app.selected_indices()]

@@ -137,6 +137,14 @@ def with_model(model_dir, work, log):
             log('Ускорение GPU недоступно; продолжаю на CPU с сохранённого этапа. '+str(error)[:180])
             retry = True
         finally:
+            # BatchedInferencePipeline may still reference the native CTranslate2 engine.
+            unload = getattr(getattr(model, 'model', None), 'unload_model', None)
+            if callable(unload):
+                try:
+                    unload()
+                except Exception as error:
+                    log('Освобождение памяти распознавания: '+str(error)[:100])
+            del unload
             del model
             gc.collect()
         if retry:

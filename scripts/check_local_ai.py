@@ -51,6 +51,31 @@ def main():
         assert set(choices)=={0,1} and [choices[i]['ref'] for i in range(2)]==[0,1]
         assert not any(c['show']=='duplicate' for c in changes.values())
         assert any(c.line==1 and c.visual.get('metrics') for c in final.cards)
+        # Production path: real ranking and shot selection, then a cold-server
+        # replay on the same input. Only synthetic utterances enter CI.
+        from hockey_editor.football_edit import enhance
+        from hockey_editor.run_stats import Run
+        narration=sample+[
+            'Buxoro safarda uchta gol urdi.', 'Mezbonlar to‘pni yaxshi nazorat qiladi.',
+            'Himoyada ikkita muammo bor.', 'Tezkor qarshi hujum uchun joy bor.',
+            'Jamoa ketma-ket uchta g‘alaba qozondi.', 'Nasaf 15 ochko, Buxoro esa 12 ochko.',
+            'Zaxirada yana bir hujumchi bor.', 'Mehmonlar qanotlardan hujum qilishadi.',
+            'Nasaf o‘z maydonida kuchli.', 'Standart vaziyatlar ham muhim.']
+        demo=Plan(0,72,[[0,72]],[Line(s,6*i,6*i+5,recognized=s) for i,s in enumerate(narration)],
+                  [],[],[],72,edit_baseline={'cards':[],'inserts':[]})
+        block.title='Nasaf — Buxoro';block.script='\n'.join(narration)
+        runtime=SimpleNamespace(project=project,cache=tmp,cancel=cancel,index=0,log=print)
+        stats=Run(None)
+        with patch.object(local_ai,'enabled',return_value=True),patch('hockey_editor.football_edit.observe',return_value={i:obs[0] for i in range(len(narration))}):
+            for name in ('cold','warm'):
+                with stats.phase('cards'):
+                    edited=enhance(runtime,demo)
+                row=stats.stages['cards']
+                print('UZ BUDGET',name,row,flush=True)
+                report[name]=row
+                assert row.get('evaluated') and row['calls']<=6
+                if name=='warm' and not report['cold'].get('failed'):
+                    assert row['cached'] and row['calls']==0
         (root/'local-ai-check.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print('Local AI install and inference passed.',flush=True)
 

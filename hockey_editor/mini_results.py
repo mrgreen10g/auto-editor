@@ -26,6 +26,8 @@ class Results:
             row=dict(id=secrets.token_hex(16),path=str(path),name=path.name,identity=identity,created=time.time(),
                      profile=job.get('profile',app.project.profile) if job else app.project.profile,duration=app.plan.duration if app.plan else None,upload=None)
             row.update(presenter=job.get('presenter',app.project.presenter) if job else app.project.presenter,title=title(app.project),notification_scope=scope(app.project))
+            from .run_stats import report,current
+            if getattr(app,'run_stats',None):row['timing']=report(current(app))
             rows.append(row);drive.write(journal,rows)
         if job and job.get('drive_folder'):
             try:self.start({'id':row['id'],'folder':job['drive_folder']},journal=journal)
@@ -92,7 +94,7 @@ class Results:
                     if job.get('status')=='completed':
                         notifier=getattr(self.bridge.app,'notifier',None)
                         if notifier and hasattr(notifier,'emit'):
-                            notifier.emit(row['id']+'-drive-'+folder,'render',(row.get('title') or row['name'])+'\nВидео загружено на Google Диск.\n'+job.get('url',''),scope=row.get('notification_scope'))
+                            notifier.emit(row['id']+'-drive-'+folder,'render',(row.get('title') or row['name'])+'\nВидео загружено на Google Диск.\n'+job.get('url','')+'\n'+row.get('timing',''),scope=row.get('notification_scope'))
             self.worker=threading.Thread(target=work,daemon=True);self.worker.start()
         return dict(ok=True)
     def pause(self,data):

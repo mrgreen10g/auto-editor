@@ -4,6 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from difflib import SequenceMatcher
 from .media import Cancelled, run
+from .run_stats import timed,note
 from .uzbek import norm
 from .graphics import block_teams
 from .team_names import football_aliases, football_identity, normalize, compact, CATALOG_VERSION
@@ -69,6 +70,7 @@ def recognition_prompt(project):
     return names[:400]+'. '+people[:700]+'. '+terms
 
 
+@timed('speech')
 def transcribe(project,cache,cancel,log):
     folder=Path(cache)/'uz-speech';folder.mkdir(parents=True,exist_ok=True);saved=folder/(recording_key(project)+'.json')
     from .uz_refine import decoder_loop,recover_loops,short_holes,fill_short_holes
@@ -78,7 +80,9 @@ def transcribe(project,cache,cancel,log):
     def has_gap(rows):
         return bool(rows and (rows[0]['start']>=6 or any(b['start']-a['end']>=6 for a,b in zip(rows,rows[1:]))))
     retry_gap=project.profile=='uz_football' and not recovered.exists() and (has_gap(previous) or any(short_holes(previous)))
-    if previous is not None and not retry_gap and not any(decoder_loop(s['text']) for s in previous):return previous
+    if previous is not None and not retry_gap and not any(decoder_loop(s['text']) for s in previous):
+        note(speech_cache=True)
+        return previous
     os.environ['HF_HUB_DISABLE_TELEMETRY']='1';os.environ['DO_NOT_TRACK']='1'
     model_dir=model_path(cancel,log)
     from .speech_cache import prepared_audio, recognize
@@ -94,6 +98,10 @@ def transcribe(project,cache,cancel,log):
             if retry_gap:result=fill_short_holes(model,audio,result,cancel,log)
             return result
         vocabulary=recognition_prompt(project)
+        if project.profile=='uz_football':
+            from .uz_language import hints
+            phrases=hints('\n'.join(b.script for b in project.blocks),vocabulary)
+            if phrases:vocabulary+=', '+phrases
         result=recognize(model,audio,saved.with_suffix('.raw.json'),'uz',vocabulary,cancel,log,hotwords=vocabulary)
         from .uz_refine import refine
         with stage(folder,'Уточнение узбекской речи',log):

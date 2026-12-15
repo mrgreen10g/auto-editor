@@ -2,7 +2,7 @@
 import copy
 import re
 
-REVISION = 5
+REVISION = 6
 
 
 def concise(source, limit=110):

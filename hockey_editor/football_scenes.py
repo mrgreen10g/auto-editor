@@ -107,7 +107,9 @@ def scenes(block,lines,cards):
     teams=block_teams(block.title)
     if not all(teams):return cards
     table=standings(block.script,teams);history=meetings(block.script,teams);game=schedule(block.script)
-    if not any((table,history,game)):return cards
+    from .football_angles import scenario,duel,scoring
+    from .local_ai import enabled
+    choose_duel=not enabled()
     output=list(cards);seen=set()
     for i,line in enumerate(lines):
         if not line.text or str(i) in block.card_overrides:continue
@@ -144,18 +146,40 @@ def scenes(block,lines,cards):
             if len(matches(teams,group))<2 or not re.search(r'hisob|so[bp]ida|\d:\d',group):continue
             if not re.search(r"o.zaro|tarix",s) and not re.search(r"yil|yanvar|mart|noyabr|oktabr|may\b",group):continue
             key='meetings';title='O‘ZARO UCHRASHUVLAR';details=dict(meetings=history)
+        if not key and line.recognized.strip() and line.end-line.start>=2.6:
+            # No multi-line joins across cuts or other speakers. Hypotheses are
+            # explicitly titled as such and never acquire numerical metrics.
+            situation=scenario(speech)
+            goals=scoring(speech,teams)
+            if goals and 'scoring' not in seen:
+                records=[scoring(row,teams) for row in block.script.splitlines() if 'gol' in norm(row)]
+                conflict=any(g and g['period']==goals['period'] and g['rounds']==goals['rounds']
+                             and (not g['team'] or not goals['team'] or g['team']==goals['team'])
+                             and g['goals']!=goals['goals'] for g in records)
+                if conflict:continue
+                key='scoring';title='HUJUM SAMARADORLIGI';details=goals
+            elif situation and 'scenario' not in seen:
+                key='scenario';title='EHTIMOLIY SSENARIY';details=situation
+            elif 'duel' not in seen and len(names)==2 and (choose_duel or 'ochko' in s):
+                pair=duel(block,speech)
+                if pair and (pair.get('review') or choose_duel and any(duel(block,row)==pair for row in block.script.splitlines())):
+                    key='duel';title='JAMOALAR TAQQOSLOVI';details=pair
         if not key:continue
         protected=[c for c in output if c.asset or c.review_id or c.visual.get('sport')!='football'
                    or c.visual.get('feature') or c.visual.get('results') or str(c.line) in block.card_overrides]
         start=max([start]+[c.end for c in protected if c.start<=start<c.end])
         if start>line.end+.15:continue
         end=min([lines[-1].end,start+(5.8 if key=='meetings' else 4.65)]+[c.start for c in protected if c.start>start])
-        if end-start<2.8:continue
+        if key in ('duel','scenario','scoring'):
+            end=min(end,line.end)
+            if any(c.line==i and c in protected for c in output):continue
+        if end-start<2.6:continue
         data=visual(speech,title)
-        data.update(feature=key,teams=teams,details=details,speech=speech)
+        data.update(feature=key,teams=details.get('teams',teams),details=details,speech=speech)
         # Keep the candidate in the original line. Never erase a manual cue.
         output=[c for c in output if c.line!=i or c in protected]
-        output.append(Card(start,end,title,data['source'],line=i,visual=data,
-            review_reason='Данные из таблицы сценария. Сверьте со словами ведущего.'))
+        reason=line.review_reason if key in ('duel','scenario','scoring') else 'Данные из таблицы сценария. Сверьте со словами ведущего.'
+        if details.get('review'):reason='Одно число распознано неточно. Сверьте очки обеих команд со сценарием перед экспортом.'
+        output.append(Card(start,end,title,data['source'],line=i,visual=data,review_reason=reason))
         seen.add(key)
     return output

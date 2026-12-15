@@ -5,7 +5,7 @@ from PIL import Image
 FRAMES=12
 FPS=15
 VERSION='football-motion-1'
-RENDER_VERSION='football-motion-render-4'
+RENDER_VERSION='football-motion-render-5'
 
 def active(card,profile):return profile=='uz_football' and card.visual.get('design')==VERSION and card.visual.get('source')==card.text
 
@@ -165,10 +165,12 @@ def camera(plan,profile):
     stops=[(c.start,c.end+.2) for c in plan.inserts]+[(c.start,c.end) for c in plan.cards
            if fullscreen(c) or c.asset or c.visual.get('scene')=='fixture']
     stops+=[(0,m['end']-m['start']) for m in plan.media if m.get('kind')=='disclaimer']
+    stops+=[(t,t) for t in plan.video_cuts]
+    stops+=[(s['start'],s['start']) for s in plan.sections if s.get('start',0)>0]
     result=[]
     def free(a,d):
         return not any(a<end and start<d for start,end in stops) and not any(
-            a<z+5 and lo<d+5 for lo,_,_,z in result)
+            a<z+2.6 and lo<d+2.6 for lo,_,_,z in result)
     from .football_director import cue
     for line in plan.lines:
         direction=line.direction
@@ -185,17 +187,22 @@ def camera(plan,profile):
     for c in sorted(plan.cards,key=lambda c:(not c.visual.get('emphasis'),c.start)):
         if not active(c,profile) or fullscreen(c) or c.visual.get('scene') in ('fixture','comparison'):continue
         if not (c.visual.get('emphasis') or c.visual.get('metrics') or c.visual.get('scene')=='pick'):continue
-        if c.start<1 or any(abs(c.start-a)<23 for a,*_ in result):continue
+        if c.start<1 or any(abs(c.start-a)<15 for a,*_ in result):continue
         a=c.start-.24;d=min(plan.duration,a+4.9,max(a+3.45,c.end+.27))
         if d-a>=3 and free(a,d):result.append((a,a+.62,d-.79,d))
     # Long takes also need changes in framing away from a statistic.
-    start=3.0
-    while start+5.9<plan.duration:
-        d=start+5.9
-        if free(start,d):
-            result.append((start,start+2.35,d-1.95,d))
-            start+=18
-        else:start+=.75
+    # Scan free spans through the closing section. Keep the two-speed rhythm
+    # even with frequent inserts, without crossing edit or section boundaries.
+    start=2.4
+    while start+3.45<=plan.duration:
+        limit=plan.duration
+        for length in (5.9,4.55,3.45):
+            d=start+length
+            if d<=limit and free(start,d):
+                result.append((start,start+length*.40,d-length*.33,d))
+                start+=11.8 if length>5 else 9.6
+                break
+        else:start+=.35
     return sorted(result)
 
 def sequence(card,cache):

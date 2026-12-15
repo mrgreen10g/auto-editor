@@ -252,6 +252,7 @@ class EpisodeEngine(Engine):
             from .uz_speech import synchronize
             synchronize(self.project,self.cache,self.cancel,self.log)
         restored=saved_episode(self.project)
+        self.restored=restored is not None
         if restored:
             self.log('Использую общую дорожку с сохранёнными правками.')
             if self.project.profile=='uz_football' and getattr(self,'redo_director',False):

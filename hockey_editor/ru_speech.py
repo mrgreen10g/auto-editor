@@ -6,6 +6,7 @@ import numpy as np
 from .alignment import AlignmentError,split_script,spoken
 from .timeline import Line
 from .media import Cancelled,run
+from .run_stats import timed,note
 
 MODEL_REPO='Systran/faster-whisper-small'
 MODEL_REV='536b0662742c02347bc0e980a01041f333bce120'
@@ -61,10 +62,12 @@ def recognition_prompt(project):
     if 'football' in project.profile or '_top5_' in project.profile:names=[b.title for b in project.blocks]+names
     return '; '.join(names)[:1500] or None
 
+@timed('speech')
 def transcribe(project,cache,cancel,log):
     folder=Path(cache)/'ru-speech';folder.mkdir(parents=True,exist_ok=True)
     saved=folder/(recording_key(project)+'.json')
     if saved.exists():
+        note(speech_cache=True)
         log('Использую сохранённое распознавание русской речи.')
         return json.loads(saved.read_text(encoding='utf-8'))
     os.environ['HF_HUB_DISABLE_TELEMETRY']='1';os.environ['DO_NOT_TRACK']='1'

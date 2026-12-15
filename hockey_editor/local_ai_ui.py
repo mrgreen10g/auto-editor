@@ -29,7 +29,7 @@ def show(app):
         var=tk.StringVar(value=str(config[key]));fields[key]=var
         ttk.Spinbox(row,from_=lo,to=hi,textvariable=var,width=12).grid(row=i,column=1,sticky='w',padx=8)
     row.columnconfigure(1,weight=1)
-    ttk.Label(body,text='После установки анализ работает без интернета и оплаты API.\nФутбол УЗ · лонги Сардора и Саида. ИИ сопоставляет сценарий с речью, учитывает кадр, планирует графику, наезды и перебивки, затем перепроверяет результат. Ручные правки сохраняются.\nДля остальных шаблонов доступна проверка спорных фраз. Перед запуском проверяется ОЗУ.',wraplength=700).pack(anchor='w')
+    ttk.Label(body,text='После установки анализ работает без интернета и оплаты API.\nФутбол УЗ · лонги Сардора и Саида. ИИ выбирает ключевые фразы, графику, наезды и перебивки. На запросы отводится до 240 с за выпуск, при нехватке ОЗУ до 150 с. Результаты доступны в экспорте по кнопке «Статистика».\nДля остальных шаблонов доступна проверка спорных фраз. Перед запуском проверяется ОЗУ.',wraplength=700).pack(anchor='w')
     active=tk.BooleanVar(value=local_ai.enabled())
     ttk.Checkbutton(body,text='Включить анализ ИИ и проверку спорных фраз',variable=active).pack(pady=10,anchor='w')
     status=tk.StringVar(value='Выбранная модель установлена.' if local_ai.ready() else 'Выбранная модель ещё не установлена.')
