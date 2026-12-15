@@ -223,7 +223,7 @@ class Engine:
         import copy
         from .insert_limit import apply
         plan=apply(copy.deepcopy(plan),self.project.settings.insert_frequency)
-        from .football_motion import arrange,camera,animated,active as is_motion
+        from .football_motion import arrange,camera,animated,active as is_motion,FOCUS_Y
         arrange(plan,self.project)
         if not draft and self.project.settings.insert_frequency!='none' and self.project.profile.startswith(('uz_combat','ru_combat')):
             from .goals import unresolved
@@ -298,7 +298,7 @@ class Engine:
         if windows:
             from .zoom_expression import expression
             z=expression(windows,s.zoom_max-1,p.profile=='uz_football')
-            focus_y="0.18*ih*(1-1/zoom)" if p.profile=='uz_football' else "ih/2-ih/zoom/2"
+            focus_y=f"{FOCUS_Y}*ih*(1-1/zoom)" if p.profile=='uz_football' else "ih/2-ih/zoom/2"
             fl.append(f"[0:v]scale={cw*2}:{ch*2},zoompan=z='{z}':x='iw/2-iw/zoom/2':y='{focus_y}':d=1:s={cw}x{ch}:fps=30[zv]");v='zv'
         from .timeline import game_transitions
         from .shorts import panel_intervals,panel_motion

@@ -129,7 +129,7 @@ function drawSources(ctx,t,w,h){
  }else{
   if(bufferingResume){bufferingResume=false;audio.play().catch(()=>{});}
   let z=1;for(const [a,b,c,d] of liveScene.zoom){let amount=0;if(a<=t&&t<=b)amount=(1-Math.cos(Math.PI*(t-a)/Math.max(.001,b-a)))/2;else if(b<t&&t<c)amount=1;else if(c<=t&&t<=d)amount=(1+Math.cos(Math.PI*(t-c)/Math.max(.001,d-c)))/2;z+=(liveScene.settings.zoom_max-1)*amount*(liveScene.football_camera && b-a>=1.5 ? .42 : 1);}
-  const v=frames[0],dx=v.videoWidth*(1-1/z)/2,dy=v.videoHeight*(1-1/z)*(liveScene.football_camera ? .18 : .5);
+  const v=frames[0],dx=v.videoWidth*(1-1/z)/2,dy=v.videoHeight*(1-1/z)*(liveScene.zoom_anchor ?? (liveScene.football_camera ? .05 : .5));
   ctx.drawImage(v,dx,dy,v.videoWidth/z,v.videoHeight/z,0,0,w,h);
   for(const [a,b] of liveScene.panels){if(a<=t&&t<b){const e=Math.min(.35,(b-a)/3),amount=liveScene.settings.transitions?(1-Math.cos(Math.PI*Math.min(1,(t-a)/e,(b-t)/e)))/2:1;ctx.drawImage(v,dx,dy,v.videoWidth/z,v.videoHeight/z,0,65*amount,w,h);break;}}
   active.slice(1).forEach((row,i)=>{const src=liveScene.sources[row.source],v=frames[i+1],game=row.kind==='game',short=h>w,sub=row.title==='ПОДПИСКА',s=liveScene.settings;

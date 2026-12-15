@@ -55,7 +55,9 @@ def compose(scene,t,frames,defer_assets=False):
     z=zoom_at(scene,t)
     if z>1:
         w,h=size;dx=w*(1-1/z)/2;dy=h*(1-1/z)/2
-        if scene.get('football_camera'):dy*=.36
+        if scene.get('football_camera'):
+            from .football_motion import FOCUS_Y
+            dy=h*(1-1/z)*FOCUS_Y
         result=result.crop((dx,dy,w-dx,dy+h/z)).resize(size,Image.Resampling.BILINEAR)
     amount=pulse(t,scene['panels'],s['transitions'])
     if amount:result.alpha_composite(result.copy(),(0,round(65*amount/2)))

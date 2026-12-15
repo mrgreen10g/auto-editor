@@ -5,7 +5,9 @@ from PIL import Image
 FRAMES=12
 FPS=15
 VERSION='football-motion-1'
-RENDER_VERSION='football-motion-render-5'
+RENDER_VERSION='football-motion-render-6'
+# Most UZ studio takes have little space above the presenter's head.
+FOCUS_Y=.05
 
 def active(card,profile):return profile=='uz_football' and card.visual.get('design')==VERSION and card.visual.get('source')==card.text
 
@@ -199,7 +201,7 @@ def camera(plan,profile):
         for length in (5.9,4.55,3.45):
             d=start+length
             if d<=limit and free(start,d):
-                result.append((start,start+length*.40,d-length*.33,d))
+                result.append((start,start+max(1.55,length*.40),d-length*.33,d))
                 start+=11.8 if length>5 else 9.6
                 break
         else:start+=.35

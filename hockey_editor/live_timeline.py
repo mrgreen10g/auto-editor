@@ -101,7 +101,7 @@ def prepare_proxy(spec, root, cancel):
 
 def build(project, plan, root, cancel, log=lambda _:None):
     from .timeline import game_transitions
-    from .football_motion import camera,arrange
+    from .football_motion import camera,arrange,FOCUS_Y
     from .shorts import panel_intervals
     from .insert_limit import apply
     plan=apply(copy.deepcopy(plan),project.settings.insert_frequency)
@@ -142,7 +142,8 @@ def build(project, plan, root, cancel, log=lambda _:None):
     head=next((m['end']-m['start'] for m in plan.media if m.get('kind')=='disclaimer'),0)
     scene=dict(width=720 if short else 1280,height=1280 if short else 720,duration=plan.duration,
         host=host,layers=layers,sources=sources,panels=panel_intervals(plan) if short else [],
-        football_camera=project.profile=='uz_football',zoom=[w for w in camera(plan,project.profile) if w[0]>=head] if s.zoom else [],
+        football_camera=project.profile=='uz_football',zoom_anchor=FOCUS_Y if project.profile=='uz_football' else .5,
+        zoom=[w for w in camera(plan,project.profile) if w[0]>=head] if s.zoom else [],
         captions=caption_events(plan) if enabled(project) else [],settings=asdict(s))
     log('Готовлю звуковую дорожку; видео повторно не собирается.')
     scene['audio']=prepare_audio(project,plan,scene,root,cancel)

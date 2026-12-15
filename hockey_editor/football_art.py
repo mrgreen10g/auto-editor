@@ -111,6 +111,8 @@ def side(v,p):
             t=ease(p,.08+i*.087)
             if t<=0:continue
             k=m['label'];value=m['value'];color=COLORS.get(k,GOLD)
+            if len(metrics)==1 and value=='0' and k in (LOSS,WIN):
+                color=MINT if k==LOSS else GOLD
             x=margin+round((i%cols)*cell);top=y+round((1-t)*34)+(i//cols)*116;cx=x+cell/2
             slash(d,x+2,top+5,cell-4,106,INK,10)
             slash(d,x,top,cell-4,106,PAPER if k not in FORM else color,10)

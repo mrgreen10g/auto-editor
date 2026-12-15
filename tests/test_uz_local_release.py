@@ -151,6 +151,19 @@ class Production(unittest.TestCase):
             self.assertEqual(run.stages['cards']['calls'],0)
             self.assertGreater(run.stages['cards']['cached'],0)
 
+    def test_short_pulse_stays_gentle_and_keeps_studio_headroom(self):
+        from hockey_editor.live_player import zoom_at
+        from hockey_editor.football_motion import FOCUS_Y
+        from hockey_editor.zoom_expression import expression
+        project,plan=setup(['Studio take'])
+        spans=camera(plan,project.profile)
+        self.assertEqual(len(spans),1)
+        scene=dict(zoom=spans,football_camera=True,settings=dict(zoom_max=1.2))
+        z=zoom_at(scene,spans[0][1])
+        self.assertAlmostEqual(z,1.084)
+        self.assertIn('0.42*',expression(spans,.2,True))
+        self.assertLess(FOCUS_Y*(1-1/1.2),.01)
+
     def test_repeated_motion_respects_graphics_cuts_and_hold(self):
         p,q=setup(['A long take']*30)
         q.lines[4].direction={'camera':'hold'}
