@@ -97,11 +97,9 @@ def transcribe(project,cache,cancel,log):
                 result=recover_gaps(model,audio,result,cancel,log)
             if retry_gap:result=fill_short_holes(model,audio,result,cancel,log)
             return result
+        # Keep the vocabulary identical to recording_key(). Additional script
+        # bigrams lost the ends of two held-out windows. Use them after ASR.
         vocabulary=recognition_prompt(project)
-        if project.profile=='uz_football':
-            from .uz_language import hints
-            phrases=hints('\n'.join(b.script for b in project.blocks),vocabulary)
-            if phrases:vocabulary+=', '+phrases
         result=recognize(model,audio,saved.with_suffix('.raw.json'),'uz',vocabulary,cancel,log,hotwords=vocabulary)
         from .uz_refine import refine
         with stage(folder,'Уточнение узбекской речи',log):

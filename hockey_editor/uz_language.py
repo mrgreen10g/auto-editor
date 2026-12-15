@@ -44,22 +44,3 @@ def weight(text):
     tokens=_TOKEN.findall(search_text(text))
     return min(2.,sum(affinity(a,b) for a,b in zip(tokens,tokens[1:])
                       if a in _CONTENT or b in _CONTENT)*4)
-
-
-def hints(script,prior,limit=105):
-    """Choose repeated, verbatim football bigrams in this episode for Whisper."""
-    words=_TOKEN.findall(norm(script))
-    pairs=set(zip(words,words[1:]))
-    seen=set(_TOKEN.findall(norm(prior)))
-    chosen=[]
-    for a,b in sorted(pairs,key=lambda k:(-affinity(*k),k)):
-        if not ({a,b}&_CONTENT) or {a,b}<=seen or not affinity(a,b):
-            continue
-        if a in ('va','lekin','yoki','ham','bu','ta') or b in ('va','lekin','yoki','ham','bu','ta'):
-            continue
-        phrase=a+' '+b
-        if len(', '.join(chosen+[phrase]))>limit:
-            continue
-        chosen.append(phrase)
-        seen.update((a,b))
-    return ', '.join(chosen).replace("'","‘")

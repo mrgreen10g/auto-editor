@@ -18,7 +18,7 @@ from hockey_editor.football_planner import sections
 from hockey_editor.football_schedule import inputs,schedule,commit
 from hockey_editor.model import Project,Block
 from hockey_editor.timeline import Line,Plan,Card,Insert
-from hockey_editor.uz_language import search_text,hints
+from hockey_editor.uz_language import search_text,weight
 from scripts.train_uz_language import train
 
 
@@ -187,8 +187,16 @@ class LanguageAndArt(unittest.TestCase):
         self.assertNotIn('17',repr(model))
         self.assertIn(('qarshi','hujum'),model[1])
         self.assertEqual(search_text('17 go‘l emas'),'17 gol emas')
-        self.assertNotIn('17',hints(data[0]['script'],''))
-        self.assertNotIn('xususiy',hints(data[0]['script'],''))
+        self.assertGreater(weight('qarshi hujum'),weight('xususiy 17'))
+
+    def test_domain_retrieval_keeps_the_original_audio_text(self):
+        from hockey_editor.football_evidence import closest,script_rows
+        heard='12 achqa va 17 go‘l'
+        ref='12 ochko va 17 gol.'
+        p,q=setup([heard])
+        self.assertEqual(closest(q.lines[0].recognized,script_rows(ref)),ref)
+        self.assertEqual(q.lines[0].recognized,heard)
+        self.assertEqual(search_text(heard),'12 ochko va 17 gol')
 
     def test_two_owners_and_conflict(self):
         text='Nasaf 21 ochko, Buxoro esa 18 ochko.'
