@@ -9,6 +9,9 @@ def render(im,v,p):
     shift=round((1-ease(p))*60)
     slash(d,76-shift,69,18,29,GOLD,8)
     label(d,(108-shift,82),v['kind'].upper(),28,MINT,930)
+    if scene=='frequency':
+        from .football_angle_art import frequency
+        return frequency(im,v,p)
     if scene=='scoring':
         from .football_angle_art import scoring
         return scoring(im,v,p)

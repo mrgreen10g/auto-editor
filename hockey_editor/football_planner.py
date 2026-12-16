@@ -266,10 +266,46 @@ def valid_items(raw,group):
     return {v['id']:v for v in items if counts[v['id']]==1}
 
 
+MULTI = """
+Each section is a different analysis. Read related rows in the same section together.
+Reference IDs restart per section. Use only a row's own refs and speech. Do not
+transfer a claim, team or visual decision between sections."""
+
+
+def packets(parts,groups,plan,limit,count,fast):
+    """Keep neighbouring rows together. Merge only complete adjacent sections.
+    A mismatched script must never inherit context from another analysis.
+    """
+    pending=[];context={};size=0
+    for n,rows in enumerate(groups):
+        part=parts[n]
+        chunks=list(pack(rows,limit,count))
+        if not fast or len(chunks)!=1 or part.get('isolated'):
+            if pending:
+                yield pending,context
+                pending=[];context={};size=0
+            for batch in chunks:
+                yield batch,{}
+            continue
+        ids=part['ids']
+        a,b=rows[0]['id'],rows[-1]['id']
+        local=dict(title=part['title'][:60],kind=part['block'].kind)
+        if a>ids[0]:local['before']=plan.lines[a-1].recognized[-64:]
+        if b<ids[-1]:local['after']=plan.lines[b+1].recognized[:64]
+        cost=len(encode([local,rows]).encode())+16*len(rows)
+        if pending and (size+cost>limit or len(pending)+len(rows)>count):
+            yield pending,context
+            pending=[];context={};size=0
+        pending.extend(rows)
+        context[n]=local
+        size+=cost
+    if pending:yield pending,context
+
+
 def select(reader,parts,overview,plan,vision,options):
     config=reader.config;small=config['context']<3072
-    layout={};decisions={};prior=[]
-    for part in parts:
+    layout={};decisions={};prior=[];groups=[];owner={}
+    for n,part in enumerate(parts):
         reader.log('ИИ · Сопоставляю сценарий и речь. '+part['title'])
         rows=[];ids=part['ids'];keys=part['keys']
         for i in ids:
@@ -296,42 +332,59 @@ def select(reader,parts,overview,plan,vision,options):
                 # automatic preset it is supposed to improve.
                 row['card']='gap' if row['card']=='gap' else 'editable'
             layout[i]=row
+            owner[i]=n
             rows.append(row)
-        base=dict(episode=clipped(encode(overview),320 if small else 690),section=part['title'][:80],
-                  kind=part['block'].kind,main=[part['paragraphs'][j][:65] for j in keys[:(2 if small else 4)]])
-        for batch in pack(rows,int(config['context']*(.85 if small else 1.15)),min(config['tasks'],5 if small else 10)):
-            a,b=batch[0]['id'],batch[-1]['id']
+        groups.append(rows)
+    reader.stats.update(lines_total=len(plan.lines),
+                        eligible=sum(len(p.get('eligible',p['ids'])) for p in parts),
+                        selected=len(layout),sections_total=len(set(owner.values())))
+    limit=int(config['context']*(.85 if small else 1.15))
+    count=min(config['tasks'],5 if small else 10)
+    episode=clipped(encode(overview),220 if reader.fast else 320 if small else 690)
+    for batch,context in packets(parts,groups,plan,limit,count,reader.fast):
+        a,b=batch[0]['id'],batch[-1]['id']
+        part=parts[owner[a]]
+        ids=part['ids'];keys=part['keys']
+        if len(context)>1:
+            data=dict(sections=context,rows=[dict(row,section=owner[row['id']]) for row in batch])
+            instruction=DIRECT+MULTI
+        else:
+            instruction=DIRECT
+            base=dict(episode='' if part.get('isolated') else episode,section=part['title'][:80],
+                      kind=part['block'].kind,main=[part['paragraphs'][j][:65] for j in keys[:(2 if small or reader.fast else 4)]])
             before=plan.lines[a-1].recognized[-100:] if a>ids[0] else ''
             after=plan.lines[b+1].recognized[:100] if b<ids[-1] else ''
-            data=dict(base,before=before,after=after,previous=prior[-3:],rows=batch)
-            if reader.fast:
-                data.update(episode=clipped(encode(overview),220),previous=[],main=base['main'][:2])
-            result=reader.request('plan',DIRECT,data,58*len(batch)+84,reserve=config['seconds']*.19)
-            valid=valid_items(result,batch)
-            missing=[row for row in batch if not (valid.get(row['id'],{}).get('role') in tuple(ROLES)
-                     and valid[row['id']].get('show') in SHOW)]
-            if missing and valid and not reader.fast and len(batch)>1 and reader.check():
-                # One smaller retry, also useful for verbose JSON from small models.
-                for subset in pack(missing,config['context'],max(1,len(batch)//2)):
-                    retry=dict(base,rows=subset)
-                    raw=reader.request('plan',DIRECT,retry,72*len(subset)+80,reserve=config['seconds']*.19)
-                    valid.update(valid_items(raw,subset))
-            for row in batch:
-                i=row['id'];r=valid.get(i,{})
-                if not isinstance(r.get('role'),str) or r['role'] not in ROLES:continue
-                show=r.get('show')
-                if show not in SHOW or (show=='compare' and not row.get('duel')):continue
-                ref=r.get('ref')
-                if type(ref) is not int or ref not in [j for j,_ in row['refs']]:ref=-1
-                spoken=clean(plan.lines[i].recognized).strip(' .!')
-                exact=[j for j,_ in row['refs'] if clean(part['paragraphs'][j]).strip(' .!')==spoken]
-                if spoken and len(exact)==1:ref=exact[0]
-                focus=safe_focus(plan.lines[i].recognized,r.get('focus'))
-                decisions[i]=dict(role=r['role'],show=show,ref=ref,focus=focus)
-                if ref>=0:row['matched']=ref
-                row['chosen']=show
-                if show!='none':prior.append([i,show,focus or row.get('card','')])
-            if valid:reader.log(f'ИИ · Разобрано реплик {len(decisions)} из {sum(len(p["ids"]) for p in parts)}.')
+            previous=[] if reader.fast or part.get('isolated') else prior[-3:]
+            data=dict(base,before=before,after=after,previous=previous,rows=batch)
+        result=reader.request('plan',instruction,data,58*len(batch)+84,reserve=config['seconds']*.19)
+        valid=valid_items(result,batch)
+        missing=[row for row in batch if not (valid.get(row['id'],{}).get('role') in tuple(ROLES)
+                 and valid[row['id']].get('show') in SHOW)]
+        if missing and valid and not reader.fast and len(batch)>1 and reader.check():
+            # One smaller retry, also useful for verbose JSON from small models.
+            for subset in pack(missing,config['context'],max(1,len(batch)//2)):
+                retry=dict(base,rows=subset)
+                raw=reader.request('plan',DIRECT,retry,72*len(subset)+80,reserve=config['seconds']*.19)
+                valid.update(valid_items(raw,subset))
+        for row in batch:
+            i=row['id'];r=valid.get(i,{})
+            if not isinstance(r.get('role'),str) or r['role'] not in ROLES:continue
+            show=r.get('show')
+            if show not in SHOW or (show=='compare' and not row.get('duel')):continue
+            ref=r.get('ref')
+            if type(ref) is not int or ref not in [j for j,_ in row['refs']]:ref=-1
+            spoken=clean(plan.lines[i].recognized).strip(' .!')
+            paragraphs=parts[owner[i]]['paragraphs']
+            exact=[j for j,_ in row['refs'] if clean(paragraphs[j]).strip(' .!')==spoken]
+            if spoken and len(exact)==1:ref=exact[0]
+            focus=safe_focus(plan.lines[i].recognized,r.get('focus'))
+            decisions[i]=dict(role=r['role'],show=show,ref=ref,focus=focus)
+            if ref>=0:row['matched']=ref
+            row['chosen']=show
+            if show!='none' and not part.get('isolated'):prior.append([i,show,focus or row.get('card','')])
+        if valid:reader.log(f'ИИ · Разобрано реплик {len(decisions)} из {sum(len(p["ids"]) for p in parts)}.')
+    reader.stats.update(decided=len(decisions),missed=len(layout)-len(decisions),
+                        sections_seen=len({owner[i] for i in decisions}))
     return layout,decisions
 
 

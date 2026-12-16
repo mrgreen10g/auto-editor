@@ -111,6 +111,26 @@ class Session:
         if self.logfile:self.logfile.close()
         LOCK.release()
 
+def prediction_verdict(folder,session,task,start,stats=None,allow_request=True):
+    """Cache only validated answers for this exact input, model and context."""
+    from .processing_cache import read_json,write_json
+    ctx=getattr(session,'config',{}).get('context')
+    stamp=json.dumps([VERSION,session.spec['sha'],ctx,payload(task)],sort_keys=True)
+    file=Path(folder)/('prediction-'+hashlib.sha256(stamp.encode()).hexdigest()+'.json')
+    try:
+        result=valid_result(read_json(file))
+    except ValueError:
+        if not allow_request:return {}
+        result=start().judge(task)
+        if result and result.get('reason'):
+            result=valid_result(result)
+            try:write_json(file,result)
+            except OSError:pass
+    else:
+        if stats is not None:stats['cached']+=1
+    return result
+
+
 def annotate(plan,cache,cancel,log,force=False,session=None,deadline=None):
     if configuration()['model']=='off' or (not force and not enabled()):return
     if not any(t.get('status')=='pending' for t in plan.review_items):return
@@ -124,6 +144,11 @@ def _annotate(plan,cache,cancel,log,force,session,deadline):
     folder=Path(cache)/'local-ai';folder.mkdir(parents=True,exist_ok=True)
     remaining=[]
     for task in tasks:
+        # The model only sees these two fields. Empty input and oversized
+        # pairs are always uncertain and need no server process.
+        data=payload(task)
+        if not data['recognized'].strip() or len(data['script'])+len(data['recognized'])>configuration()['context']:
+            continue
         stamp=key(task);path=folder/(stamp+'.json')
         try:result=valid_result(json.loads(path.read_text(encoding='utf-8')))
         except (OSError,ValueError):remaining.append((task,stamp,path));continue
@@ -136,10 +161,11 @@ def _annotate(plan,cache,cancel,log,force,session,deadline):
         with (Session(cancel) if session is None else nullcontext(session)) as session:
             started=time.monotonic()
             fresh={}
-            for task,stamp,path in remaining[:config['tasks']]:
+            for task,stamp,path in remaining:
                 if stamp in fresh:
                     task['ai_review']=dict(fresh[stamp])
                     continue
+                if len(fresh)>=config['tasks']:continue
                 if cancel.is_set() or time.monotonic()-started>config['seconds']:break
                 if deadline is not None and time.monotonic()>=deadline:break
                 if deadline is not None:session.deadline=deadline

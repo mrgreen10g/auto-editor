@@ -55,10 +55,19 @@ def image(card,path,data=None,accent=None):
   percent=float(items[0]['value'].rstrip('%').replace(',','.'))
   if 0<=percent<=100:
    box=(w-138,70,w-58,150);d.arc(box,0,360,fill='#29424c',width=9);d.arc(box,-90,-90+360*percent/100,fill=accent,width=9)
- series=re.search(r'(\d+)\s+(?:побед|поражений)\s+подряд',data['source'],re.I)
- if not series:series=re.search(r'(?:проиграл\w*|выиграл\w*)\s+(\d+)\s+матч\w*\s+подряд',data['source'],re.I)
- if not series and data.get('language')=='uz':series=re.search(r"ketma.ket\s+(\d+)\s*(?:ta\s*)?(?:g.alaba|mag.lubiyat)",data['source'],re.I)
- if len(items)==1 and series and 1<=int(series[1])<=10:
+ # A match count alone is not a win/loss streak. Require the parsed
+ # outcome and the spoken run to agree before drawing result symbols.
+ series=None
+ if len(items)==1:
+  label=items[0]['label']
+  if data.get('language')=='uz' and label in ('G‘alabalar','Mag‘lubiyatlar'):
+   from .uz_football_facts import result_series
+   series=result_series(data['source'])
+  elif re.match('побед|поражени',label,re.I):
+   series=re.search(r'(\d+)\s+(?:побед|поражений)\s+подряд',data['source'],re.I)
+   if not series and label.endswith('подряд'):
+    series=re.search(r'(?:проиграл\w*|выиграл\w*|победил\w*)\s+(\d+)\s+(?:матч|встреч)\w*\s+подряд',data['source'],re.I)
+ if series and items[0]['value']==series[1] and 1<=int(series[1])<=10:
   for n in range(int(series[1])):
    x=244+(n%5)*29;y=82+(n//5)*34
    d.ellipse((x,y,x+22,y+22),fill=accent)

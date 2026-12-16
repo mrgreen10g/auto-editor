@@ -38,8 +38,15 @@ def location(app):
     try:
         p = app.project
         blocks = p.blocks if p.whole_episode else [p.blocks[app.index]]
+        # Keep legacy keys for projects without a separate voice track or bookends.
+        hosts = p.host_paths()
+        microphones = [p.microphones.get(path) for path in hosts]
+        if not any(microphones):
+            microphones = []
+        if p.whole_episode:
+            blocks = [*blocks, *(b for b in (p.intro,p.outro) if b.script)]
         sources = []
-        for path in [*p.host_paths(), *(m.path for m in p.matches)]:
+        for path in [*hosts, *microphones, *(m.path for m in p.matches)]:
             try:
                 st = Path(path).stat() if path else None
             except OSError:
@@ -47,6 +54,8 @@ def location(app):
             sources.append((path,st.st_size if st else None,st.st_mtime_ns if st else None))
         identity = [p.profile,p.presenter,p.whole_episode,sources,
                     [(b.uid,b.title,b.script) for b in blocks]]
+        if microphones:
+            identity.append(('voice',len(hosts)))
         digest = hashlib.sha256(json.dumps(identity, default=str).encode()).hexdigest()[:24]
         folder=app.cache_path()
         if not isinstance(folder,(str,Path)):return None
@@ -68,6 +77,8 @@ class Run:
         self.path = path
         self.stages = read(path)
         self.fields = {}
+        self.completed = set()
+        self.started = None
         self.stop = threading.Event()
         self.peak = None
 
@@ -101,6 +112,14 @@ class Run:
         if name=='preview' and 'preview' in self.stages and ('restore' in self.stages or 'replan' in self.stages):
             name='reopen'
         self.stages[name] = dict(seconds=elapsed,peak=self.peak,**self.fields)
+        # One wall clock per click. Older measurements still describe the other
+        # phases of this episode, even across a restart or an evening of review.
+        if self.started is not None:
+            self.completed.add(name)
+            for row in self.stages.values():
+                row.pop('last_run',None)
+            self.stages[name]['last_run'] = dict(elapsed=time.monotonic()-self.started,
+                                                 phases=sorted(self.completed))
         self.fields = {}
         self.peak = None
         if self.path:
@@ -167,7 +186,7 @@ def note(**values):
 
 
 def duration(seconds):
-    if seconds is None:
+    if not isinstance(seconds,(int,float)) or not 0<=seconds<1e8:
         return 'нет замера'
     if seconds < 1:
         return '< 1 с'
@@ -176,17 +195,32 @@ def duration(seconds):
     return (f'{hours} ч ' if hours else '') + (f'{mins} мин ' if hours or mins else '') + f'{secs} с'
 
 
+def peak_load(stages,phases):
+    peaks = [v['peak'] for k,v in stages.items() if k in phases
+             and isinstance(v.get('peak'),(int,float)) and 0<=v['peak']<=100]
+    return f'{max(peaks):g}%' if peaks else 'нет замера'
+
+
 def report(stages):
     if not stages:
         return 'Пока нет замеров для этого выпуска.'
     lines = []
+    last = next((s['last_run'] for s in stages.values() if isinstance(s.get('last_run'),dict)),{})
+    phases = last.get('phases')
+    if not isinstance(phases,list):
+        phases = []
+    if phases:
+        lines.append('За последний запуск   '+duration(last.get('elapsed')))
+        lines.append('Пик ОЗУ системы за запуск   '+peak_load(stages,phases))
+        lines.append('')
     total = 0
     for k,title in STAGES:
         if k not in stages and k in ('restore','replan','reopen'):
             continue
         row = stages.get(k,{})
         total += row.get('seconds',0)
-        lines.append(title+'   '+duration(row.get('seconds')))
+        earlier = '   · ранее' if row and phases and k not in phases else ''
+        lines.append(title+'   '+duration(row.get('seconds'))+earlier)
         if k=='cards':
             if row.get('speech_cache'):
                 lines.append('    Речь из кеша   '+duration(row.get('speech')))
@@ -196,28 +230,37 @@ def report(stages):
                 lines.append('    Распознавание речи отдельно не запускалось')
         if 'ai' in row:
             lines.append('    В том числе ИИ   '+duration(row['ai']))
-    lines.append('Всего по измеренным этапам   '+duration(total))
+    lines.append('Сумма последних замеров по этапам   '+duration(total))
     if 'restore' in stages:
         lines.append('Использована сохранённая разметка. Поиск указан по последнему замеру.' if 'cards' in stages else 'Использована сохранённая разметка. Истории поиска пока нет.')
-    peaks = [s['peak'] for s in stages.values() if isinstance(s.get('peak'),(int,float))]
-    lines.append('Пик ОЗУ системы   '+(f'{max(peaks):g}%' if peaks else 'нет замера'))
-    analysis = stages.get('replan',stages.get('cards',{}))
+    lines.append('Пик ОЗУ системы по этапам   '+peak_load(stages,stages))
+    stage = 'replan' if 'replan' in stages else 'cards'
+    analysis = stages.get(stage,{})
     if 'ai_status' in analysis:
-        lines.extend(['','Локальный ИИ · '+str(analysis['ai_status'])])
+        earlier = ' · ранее' if phases and stage not in phases else ''
+        lines.extend(['','Локальный ИИ · '+str(analysis['ai_status'])+earlier])
     if analysis.get('model') in ('small','balanced','quality'):
         from .ai_config import MODELS
         lines.append(MODELS[analysis['model']]['label']+'   ·   контекст '+str(analysis.get('context','—')))
-        lines.append('Лимит запросов на выпуск   '+duration(analysis.get('budget')))
+        lines.append('Лимит времени ИИ на выпуск   '+duration(analysis.get('budget')))
+    for key,total_key,label in (('eligible','lines_total','Реплик после отбора'),
+                                ('decided','selected','Реплик с решением'),
+                                ('sections_seen','sections_total','Разделов с решением')):
+        if key in analysis and total_key in analysis:
+            lines.append(f'{label}   {analysis[key]} из {analysis[total_key]}')
     for key,label in (('calls','Запросы к модели'),('cached','Готовые ответы из кеша'),
+                      ('missed','Без решения'),
                       ('failed','Ошибки запросов'),('skipped','Пропущенные группы'),
                       ('nominated','Реплики в отборе модели'),('evaluated','Обработано реплик'),('proposed','Предложено новых плашек'),
                       ('added','Добавлено плашек, включая полный экран'),('full','Новых полноэкранных сцен'),
                       ('comparisons','Добавлено сравнений'),('clips','Добавлено перебивок'),
                       ('zooms','Изменено наездов'),('rejected','Отклонено предложений')):
+        if key=='evaluated' and 'decided' in analysis:
+            continue
         if key in analysis:
             lines.append(label+'   '+str(analysis[key]))
-    final = stages.get('render',analysis)
-    if 'on_air' in final:
+    final = stages.get('render',stages.get('restore',analysis))
+    if all(n in final for n in ('on_air','scenes','pushes','inserts')):
         lines.extend(['','В итоговом плане   '+str(final['on_air'])+' плашек, из них на весь экран   '+str(final['scenes']),
                       'Наездов   '+str(final['pushes'])+'   ·   Игровых вставок   '+str(final['inserts'])])
     return '\n'.join(lines)

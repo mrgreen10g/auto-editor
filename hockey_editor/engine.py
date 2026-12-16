@@ -11,6 +11,27 @@ from .graphics import card_image
 # Recompute raw acoustic caches after adding section search bounds.
 ALIGNMENT_VERSION = '0.7.5-align-limits'
 
+def publish_export(temp, target, cache):
+    """Publish MP4 last. Exclusive sidecars protect files created during encoding."""
+    created=[]
+    try:
+        for name,suffix in [('timing.srt','.srt'),('edit-plan.json','.timing.json')]:
+            dest=target.with_suffix(suffix)
+            with (cache/name).open('rb') as src, dest.open('xb') as out:
+                created.append((dest,os.fstat(out.fileno())))
+                shutil.copyfileobj(src,out)
+        if os.name=='nt':
+            temp.rename(target)  # Windows refuses to replace an existing name.
+        else:
+            os.link(temp,target)
+    except BaseException:
+        for path,stat in created:
+            try:
+                if os.path.samestat(stat,path.lstat()):path.unlink()
+            except OSError:pass
+        raise
+
+
 class Engine:
     def __init__(self,project,index,cache,cancel,log=lambda _:None):
         self.project=project;self.index=index;self.cancel=cancel;self.log=log
@@ -234,7 +255,8 @@ class Engine:
         shorts=p.profile.endswith('_shorts');cw,ch=(720,1280) if shorts else (1280,720)
         protected=p.host_paths()+list(p.microphones.values())+list(p.assets.values())+[p.music]+[c.path for b in p.blocks for c in b.clips]+[m.path for m in p.matches]+list(p.team_logos.values())
         if any(target==Path(f).resolve() for f in protected if f):raise ValueError('Нельзя записывать результат поверх исходного файла.')
-        if target.exists():raise ValueError('Файл результата уже существует. Выберите новое имя.')
+        for path in (target,target.with_suffix('.srt'),target.with_suffix('.timing.json'),target.with_suffix('.partial.mp4')):
+            if os.path.lexists(path):raise ValueError('Файл уже существует: '+path.name+'. Выберите новое имя.')
         target.parent.mkdir(parents=True,exist_ok=True)
         self.log('Готовлю ведущего: паузы, очистка голоса и цвет…')
         base=self.cache/'host-prepared.mp4'
@@ -280,9 +302,9 @@ class Engine:
             def media_key(path):
                 if not path:return None
                 st=Path(path).stat();return [str(Path(path).resolve()),st.st_size,st.st_mtime_ns]
-            base_key=hashlib.sha256(json.dumps([media_key(p.host),media_key(p.music),plan.source_start,
+            base_key='single:'+hashlib.sha256(json.dumps([media_key(p.host),media_key(p.music),plan.source_start,
                 plan.source_end,plan.keep,fl,s.music_db],ensure_ascii=False).encode()).hexdigest()
-            ready=self.cache/'base-ready.txt'
+            ready=self.cache/'host-prepared-v2.txt'
             if not (base.is_file() and ready.exists() and ready.read_text()==base_key):
                 ready.unlink(missing_ok=True)
                 run(args,self.cancel,self.cache/'base-render.log',lambda t:self.log(f'Подготовка ведущего: {min(100,int(t/plan.duration*100))}%'))
@@ -397,8 +419,9 @@ class Engine:
             fl.append(f'[0:a][{inputs}:a]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[fxaudio]')
             audio_map='[fxaudio]';audio_codec=['-c:a','aac','-b:a','192k']
         graph=self.cache/'final-filter.txt';graph.write_text(';\n'.join(fl),encoding='utf-8')
-        temp=target.with_name(target.stem+'.partial.mp4')
-        if temp.exists():temp.unlink()
+        from tempfile import NamedTemporaryFile
+        with NamedTemporaryFile(dir=target.parent,suffix='.partial.mp4',delete=False) as out:
+            temp=Path(out.name)
         args+=['-filter_complex_threads','2','-filter_complex_script',graph,'-map','[final]','-map',audio_map,'-c:v','libx264','-preset','ultrafast' if draft else 'fast','-crf','27' if draft else '19','-threads','4',*audio_codec,'-r','30','-t',plan.duration,'-movflags','+faststart',temp]
         try:
             run(args,self.cancel,self.cache/'final-render.log',lambda t:self.log(f'Экспорт: {min(100,int(t/plan.duration*100))}%'))
@@ -408,12 +431,11 @@ class Engine:
             if (info['width'],info['height'])!=(width,height) or info['sample_aspect_ratio']!=[1,1] or abs(info['rotation'])>=.01:
                 raise ValueError('Неверная ориентация или пропорции готового видео. Экспорт не сохранён.')
             if target.exists():raise ValueError('Файл с выбранным именем появился во время экспорта. Выберите другое имя.')
-            # Rename only a successfully closed MP4. Existing exports are never overwritten.
-            temp.rename(target)
+            self.save_plan(plan)
+            try:publish_export(temp,target,self.cache)
+            except FileExistsError as error:
+                raise ValueError('Файл появился во время экспорта. Выберите другое имя.') from error
         finally:
-            if temp.exists():temp.unlink()
-        self.save_plan(plan)
-        shutil.copy2(self.cache/'timing.srt',target.with_suffix('.srt'))
-        shutil.copy2(self.cache/'edit-plan.json',target.with_suffix('.timing.json'))
+            temp.unlink(missing_ok=True)
         self.log('Готово: '+str(target))
         return target

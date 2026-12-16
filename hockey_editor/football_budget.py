@@ -151,32 +151,66 @@ claims, promotions, filler and bets. Use script themes only for context. Return
 {"key":[2,5]} using only the supplied speech IDs, in order of importance."""
 
 
-def cast(reader,parts,plan,options):
-    """Let the model nominate previously unseen beats before the shot pass.
+def _nomination_room(active,config):
+    """Estimate primary batches conservatively before spending a generation."""
+    capacity=min(10,config['tasks'],max(1,int(config['context']*1.15)//740))
+    calls=used=0
+    for part in active:
+        count=len(part['picks'])
+        if part.get('isolated') or count>capacity:
+            calls+=(count+capacity-1)//capacity
+            used=0
+        else:
+            if not used or count+used>capacity:
+                calls+=1
+                used=0
+            used+=count
+    return calls<6
 
-    A cheap local list remains available on low-memory machines. Keep one
-    request per analysis where possible, reserving time for actual direction.
-    """
+
+def cast(reader,parts,plan,options):
+    """Nominate important facts across the episode in one optional request."""
     from .football_planner import clipped
     active=[p for p in parts if p['picks']]
-    for part in active:
+    selected=set().union(*(p['picks'] for p in active))
+    context=reader.config['context']
+    if not reader.fast or context<3072 or not _nomination_room(active,reader.config):
+        return selected
+
+    def protected(i):
+        return options[i]['footage'] or options[i]['duel']
+
+    dense=[p for p in active if len(p['eligible'])>len(p['picks'])
+           and not all(protected(i) for i in p['picks'])
+           and (len(active)==1 or not p.get('isolated'))]
+    if not dense:return selected
+    # Keep one-section cache keys stable. Sample longer sections evenly,
+    # leaving equal space for late matches in the shared request.
+    limit=max(8,context//88)//len(dense)
+    if limit<=max(len(p['picks']) for p in dense):return selected
+    paragraphs=[];sections=[]
+    for part in dense:
         candidates=part['eligible']
-        if (not reader.fast or len(active)>3 or len(candidates)<=len(part['picks'])
-                or reader.config['context']<3072):
-            continue
-        limit=max(8,reader.config['context']//88)
         if len(candidates)>limit:
             candidates=[candidates[round(j*(len(candidates)-1)/(limit-1))] for j in range(limit)]
+        sections.append(dict(title=part['title'][:60],ids=candidates))
+        paragraphs.extend([i,clipped(plan.lines[i].recognized,86)] for i in candidates)
+    if len(dense)==1:
+        part=dense[0]
         data=dict(section=part['title'][:72],
                   themes=[part['paragraphs'][j][:64] for j in part['keys'][:3]],
-                  paragraphs=[[i,clipped(plan.lines[i].recognized,86)] for i in candidates])
-        nominations=reader.request('outline',CAST,data,56,reserve=reader.config['seconds']*.66)
-        trusted=[i for i in nominations if type(i) is int and i in candidates]
-        if not trusted:
-            continue
+                  paragraphs=paragraphs)
+        instruction=CAST
+    else:
+        data=dict(sections=sections,paragraphs=paragraphs)
+        instruction=CAST+' Each section is a separate match. Seek distinct key moments across matches.'
+    nominations=reader.request('outline',instruction,data,56,reserve=reader.config['seconds']*.66)
+    for part,section in zip(dense,sections):
+        trusted=[i for i in nominations if type(i) is int and i in section['ids']]
+        if not trusted:continue
         original=sorted(part['picks'])
-        priority=[i for i in original if options[i]['footage'] or options[i]['duel']]
+        priority=[i for i in original if protected(i)]
         ordered=list(dict.fromkeys([*priority,*trusted,*original]))
         part['picks']=set(ordered[:len(original)])
         reader.stats['nominated']+=len(set(trusted)&part['picks'])
-    return set().union(*(p['picks'] for p in parts))
+    return set().union(*(p['picks'] for p in active))

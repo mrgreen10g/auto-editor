@@ -172,7 +172,7 @@ def camera(plan,profile):
     result=[]
     def free(a,d):
         return not any(a<end and start<d for start,end in stops) and not any(
-            a<z+2.6 and lo<d+2.6 for lo,_,_,z in result)
+            a<z+1.65 and lo<d+1.65 for lo,_,_,z in result)
     from .football_director import cue
     for line in plan.lines:
         direction=line.direction
@@ -189,20 +189,20 @@ def camera(plan,profile):
     for c in sorted(plan.cards,key=lambda c:(not c.visual.get('emphasis'),c.start)):
         if not active(c,profile) or fullscreen(c) or c.visual.get('scene') in ('fixture','comparison'):continue
         if not (c.visual.get('emphasis') or c.visual.get('metrics') or c.visual.get('scene')=='pick'):continue
-        if c.start<1 or any(abs(c.start-a)<15 for a,*_ in result):continue
+        if c.start<1 or any(abs(c.start-a)<12 for a,*_ in result):continue
         a=c.start-.24;d=min(plan.duration,a+4.9,max(a+3.45,c.end+.27))
         if d-a>=3 and free(a,d):result.append((a,a+.62,d-.79,d))
     # Long takes also need changes in framing away from a statistic.
     # Scan free spans through the closing section. Keep the two-speed rhythm
     # even with frequent inserts, without crossing edit or section boundaries.
-    start=2.4
+    start=1.6
     while start+3.45<=plan.duration:
         limit=plan.duration
         for length in (5.9,4.55,3.45):
             d=start+length
             if d<=limit and free(start,d):
                 result.append((start,start+max(1.55,length*.40),d-length*.33,d))
-                start+=11.8 if length>5 else 9.6
+                start+=length+1.85
                 break
         else:start+=.35
     return sorted(result)

@@ -42,7 +42,10 @@ def match_predictions(reader,plan,parts,decisions):
         if not any(left[k] for k in ('chance','value','winner','advance')):continue
         if any(left[k]!=right[k] for k in ('chance','value','direction','winner','advance')):continue
         reader.session.deadline=reader.expires
-        try:verdict=reader.session.judge(dict(script=reference,recognized=heard))
+        try:
+            verdict=local_ai.prediction_verdict(reader.folder,reader.session,
+                dict(script=reference,recognized=heard),lambda:reader.session,reader.stats,
+                allow_request=not reader.fast or reader.session.calls<6)
         except Exception:
             reader.check()
             continue
@@ -186,7 +189,10 @@ def direct(engine,plan):
         return plan
     finally:
         if reader is not None:
-            run_stats.note(calls=session.calls,nominated=reader.stats['nominated'],cached=reader.stats['cached'],failed=reader.stats['failed'],skipped=reader.stats['skipped'])
+            coverage=('lines_total','eligible','selected','decided','missed','sections_total','sections_seen')
+            run_stats.note(calls=session.calls,nominated=reader.stats['nominated'],cached=reader.stats['cached'],
+                           failed=reader.stats['failed'],skipped=reader.stats['skipped'],
+                           **{k:reader.stats[k] for k in coverage if k in reader.stats})
             if session.reason:run_stats.note(ai_status=session.reason)
 
 

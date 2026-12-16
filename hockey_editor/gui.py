@@ -945,7 +945,17 @@ class App(EpisodeMixin,MatchMixin):
         if profile==self.project.profile and presenter==presenter_for(profile,self.project.presenter):
             self.refresh()
             return
-        from .profiles import apply_profile
+        from .profiles import apply_profile,has_edits
+        if profile!=self.project.profile and has_edits(self.project):
+            if event is not None:
+                if not messagebox.askokcancel('Смена шаблона',
+                        'В новом шаблоне разметка будет другой. Сохраните текущий проект перед переходом. '
+                        'При отмене шаблон останется прежним.',parent=self.root) or not self.save():
+                    self.refresh()
+                    return
+            self.project_path=None
+            self.legacy_project=False
+            self.project_label.set('Новый проект')
         apply_profile(self.project,profile,presenter)
         from .preferences import restore_folder
         restore_folder(self.project)
@@ -958,7 +968,7 @@ class App(EpisodeMixin,MatchMixin):
         self.profile_choices=group_profiles(SPEAKER_GROUPS[self.speakerbox.current()][0])
         self.profilebox['values']=[label for _,label in self.profile_choices]
         self.profilebox.current(0)
-        self.switch_profile()
+        self.switch_profile(event)
 
     def new(self):
         if not messagebox.askyesno('Новый проект', 'Создать новый проект? Несохранённые изменения текущего проекта будут потеряны.'):
@@ -1055,6 +1065,7 @@ class App(EpisodeMixin,MatchMixin):
                 self.legacy_project = False
                 self.project_label.set(Path(path).name)
                 self.status.set('Проект сохранён: ' + str(path))
+                return True
             except Exception as e:
                 messagebox.showerror('Сохранение', str(e))
 

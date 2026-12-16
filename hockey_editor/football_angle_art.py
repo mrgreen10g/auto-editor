@@ -152,3 +152,21 @@ def scoring(im,v,p):
         line='1 BELGI  =  1 GOL' if data['rounds'] else ('O‘RTACHA   %.2f GOL  /  O‘YIN'%(count/period)).replace('.',',')
         label(d,(840,643+round(40*(1-ease(p,.32)))),line,26,PAPER,600,'mm')
     return im
+
+
+def frequency(im,v,p):
+    data=v['details']
+    d=ImageDraw.Draw(im)
+    n,total=data['count'],data['period']
+    tint=GOLD if data['scored'] else MINT
+    label(d,(1188,82),'SO‘NGGI O‘YINLAR',24,PAPER,380,'rm')
+    label(d,(88,215),data['team'].upper(),64,PAPER,580)
+    label(d,(88,345),f'{n} / {total}',116,tint,556,shadow=True)
+    label(d,(88,461),'GOL URGAN' if data['scored'] else 'GOL O‘TKAZMAGAN',34,PAPER,553)
+    label(d,(88,518),'O‘YINLAR SONI',34,PAPER,540)
+    circle=(725,166,1155,596)
+    d.ellipse(circle,outline='#244b56',width=32)
+    fraction=min(1,ease(p,.08,.76))*n/total
+    if fraction>0:d.arc(circle,-90,-90+360*fraction,fill=tint,width=32)
+    label(d,(940,380),f'{100*n/total:.1f}'.replace('.',',').removesuffix(',0')+'%',74,PAPER,310,'mm')
+    return im

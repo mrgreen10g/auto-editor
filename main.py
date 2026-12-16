@@ -84,7 +84,10 @@ if __name__=='__main__':
             from hockey_editor.episode import EpisodeEngine
             engine_class=EpisodeEngine if project.whole_episode else Engine
             engine=engine_class(project,0,target.parent/'.hockey-cache',threading.Event(),print)
-            engine.render(engine.analyze(),target)
+            plan=engine.analyze()
+            from hockey_editor.review import require_approval
+            require_approval(project,plan,0)
+            engine.render(plan,target)
         else:
             from hockey_editor.gui import launch
             launch()

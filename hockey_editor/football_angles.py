@@ -114,3 +114,17 @@ def scoring(text,teams):
     if len(owners)>1:return
     return dict(team=owners[0][2] if owners else '',rounds=m[2]!='uchrashuv',
                 period=int(m[1]),goals=int(m[3]))
+
+
+def frequency(text,teams):
+    """Count matches, never goals. No derived streak or invented match order."""
+    from .uzbek import norm
+    s=clean(text).strip(' .!')
+    for team in teams:
+        if not team:continue
+        m=re.fullmatch(re.escape(norm(team))+r" (?:so'nggi|oxirgi) (\d{1,2}) (?:ta )?uchrashuv "
+            r"(\d{1,2}) ?tasida (gol o'tkazmadi|darvozasini daxlsiz saqladi|gol urdi|gol kiritdi)",s)
+        if not m:continue
+        period,count=map(int,m.groups()[:2])
+        if 1<=count<=period<=38:
+            return dict(team=team,period=period,count=count,scored=m[3] in ('gol urdi','gol kiritdi'))

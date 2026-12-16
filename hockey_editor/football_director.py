@@ -21,7 +21,7 @@ def batches(plan,block,context):
         group.append(row);size+=n
     if group:yield group
 
-def direct(plan,block,session,folder,config,deadline,cancel,log):
+def direct(plan,block,session,folder,config,deadline,cancel,log,start=None):
     from .ai_editor import ROLES
     results={}
     for idx,group in enumerate(batches(plan,block,config['context'])):
@@ -32,7 +32,7 @@ def direct(plan,block,session,folder,config,deadline,cancel,log):
         try:
             if path.exists():data=json.loads(path.read_text(encoding='utf-8'))
             else:
-                reply=session.request('/v1/chat/completions',dict(messages=[dict(role='system',content=SYSTEM),
+                reply=(start() if start else session).request('/v1/chat/completions',dict(messages=[dict(role='system',content=SYSTEM),
                     dict(role='user',content=payload)],temperature=0,max_tokens=96*len(group)+64,
                     response_format={'type':'json_object'},chat_template_kwargs={'enable_thinking':False}),
                     max(1,min(90,deadline-time.monotonic())))

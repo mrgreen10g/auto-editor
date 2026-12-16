@@ -6,6 +6,16 @@ from .uzbek import norm
 from .uz_football_facts import visual
 from .timeline import Card
 
+def owned_facts(teams,text):
+    owners=matches(teams,text)
+    result={}
+    for index,(start,_,name) in enumerate(owners):
+        tail=owners[index+1][0] if index+1<len(owners) else len(text)
+        for item in facts(text[start:tail],'TURNIR JADVALI'):
+            result.setdefault((name,item['label']),set()).add(item['value'])
+    return result
+
+
 def standings(script,teams):
     result={}
     for line in script.splitlines():
@@ -107,7 +117,7 @@ def scenes(block,lines,cards):
     teams=block_teams(block.title)
     if not all(teams):return cards
     table=standings(block.script,teams);history=meetings(block.script,teams);game=schedule(block.script)
-    from .football_angles import scenario,duel,scoring
+    from .football_angles import scenario,duel,scoring,frequency
     from .local_ai import enabled
     choose_duel=not enabled()
     output=list(cards);seen=set()
@@ -133,13 +143,10 @@ def scenes(block,lines,cards):
             ranks={int(m['value']) for m in values if m['label']==RANK and m['value'].isdigit()}
             if not (pts=={r['points'] for r in table} or ranks=={r['rank'] for r in table}):continue
             if pts-{r['points'] for r in table} or ranks-{r['rank'] for r in table}:continue
-            owners=matches(teams,local)
-            confirmed=True
-            for index,(a,z,name) in enumerate(owners):
-                tail=owners[index+1][0] if index+1<len(owners) else len(local)
-                point=next((m['value'] for m in facts(local[a:tail],'TURNIR JADVALI') if m['label']==PTS),None)
-                if point and point!=str(next(r['points'] for r in table if r['team']==name)):confirmed=False
-            if not confirmed:continue
+            owned=owned_facts(teams,local)
+            if any(owned.get((r['team'],label),set())!={str(r[field])}
+                   for label,field,seen_values in ((PTS,'points',pts),(RANK,'rank',ranks))
+                   for r in table if len(seen_values)==2 or (r['team'],label) in owned):continue
             key='table';title='TURNIR JADVALI';details=dict(table=table,show_rank=len(ranks)==2)
         elif history and 'meetings' not in seen and re.search(r"o.zaro|tarix|der[bv]i",s):
             group=clean(' '.join(l.recognized or l.text for l in lines[i:] if l.start<line.start+20))
@@ -151,7 +158,14 @@ def scenes(block,lines,cards):
             # explicitly titled as such and never acquire numerical metrics.
             situation=scenario(speech)
             goals=scoring(speech,teams)
-            if goals and 'scoring' not in seen:
+            share=frequency(speech,teams)
+            if share and 'frequency' not in seen:
+                witnesses=[frequency(row,teams) for row in block.script.splitlines()]
+                same=[w for w in witnesses if w and w['team']==share['team'] and w['scored']==share['scored']]
+                if not same or any(w!=share for w in same):continue
+                key='frequency';details=share
+                title='HUJUM BARQARORLIGI' if share['scored'] else 'DAXLSIZ DARVOZA'
+            elif goals and 'scoring' not in seen:
                 records=[scoring(row,teams) for row in block.script.splitlines() if 'gol' in norm(row)]
                 conflict=any(g and g['period']==goals['period'] and g['rounds']==goals['rounds']
                              and (not g['team'] or not goals['team'] or g['team']==goals['team'])
@@ -170,7 +184,7 @@ def scenes(block,lines,cards):
         start=max([start]+[c.end for c in protected if c.start<=start<c.end])
         if start>line.end+.15:continue
         end=min([lines[-1].end,start+(5.8 if key=='meetings' else 4.65)]+[c.start for c in protected if c.start>start])
-        if key in ('duel','scenario','scoring'):
+        if key in ('duel','scenario','scoring','frequency'):
             end=min(end,line.end)
             if any(c.line==i and c in protected for c in output):continue
         if end-start<2.6:continue
@@ -178,7 +192,7 @@ def scenes(block,lines,cards):
         data.update(feature=key,teams=details.get('teams',teams),details=details,speech=speech)
         # Keep the candidate in the original line. Never erase a manual cue.
         output=[c for c in output if c.line!=i or c in protected]
-        reason=line.review_reason if key in ('duel','scenario','scoring') else 'Данные из таблицы сценария. Сверьте со словами ведущего.'
+        reason=line.review_reason if key in ('duel','scenario','scoring','frequency') else 'Данные из таблицы сценария. Сверьте со словами ведущего.'
         if details.get('review'):reason='Одно число распознано неточно. Сверьте очки обеих команд со сценарием перед экспортом.'
         output.append(Card(start,end,title,data['source'],line=i,visual=data,review_reason=reason))
         seen.add(key)

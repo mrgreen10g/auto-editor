@@ -244,7 +244,7 @@ def zoom_windows(duration,inserts):
         t=lo+.4
         # Complete a smooth 100→120→100 cycle even in shorter presenter shots.
         while hi-t>=3.6:
-            span=min(5.8,hi-t-.15)
+            span=min(5.4,hi-t-.15)
             up=span*.62;hold=span*.08
             windows.append((t,t+up,t+up+hold,t+span))
             t+=span+1.6

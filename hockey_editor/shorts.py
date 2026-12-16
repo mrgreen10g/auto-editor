@@ -35,7 +35,7 @@ def parse_script(text,sport="football"):
     rows=[line.strip() for line in text.splitlines() if line.strip()]
     headers=[]
     for i,line in enumerate(rows):
-        match=re.match(r"(?:Va\s+)?(?:Birinchi|Ikkinchi|Uchinchi|To.rt.inchi|Beshinchi|Oltinchi|Yettinchi|Sakkizinchi|To.qqizinchi|O.ninchi|Keyingi|Oxirgi)\s+(?:o.yin|uchrashuv)\s*[—–:,-]\s*(.+?)[.!]?\s*$",line,re.I)
+        match=re.match(r"(?:Va\s+)?(?:Birinchi|Ikkinchi|Uchinchi|To.rtinchi|Beshinchi|Oltinchi|Yettinchi|Sakkizinchi|To.qqizinchi|O.ninchi|Keyingi|Oxirgi)\s+(?:o.yin|uchrashuv)\s*[—–:,-]\s*(.+?)[.!]?\s*$",line,re.I)
         if not match and sport=='hockey':
             match=re.match(r"(?:Va|Keyin|Endi)\s+(.+?)[.!]?\s*$",line,re.I)
         if not match:continue
@@ -59,7 +59,7 @@ def parse_script(text,sport="football"):
         if re.search(r'SSENARIY|SCENARIO|SHORTS|^\s*\d+\s*[—–-]\s*\d+\s*soniya',line,re.I):continue
         intro.append(line)
     if not intro:raise ValueError('Перед первым разбором не найден текст вступления.')
-    blocks=[Block(title=title,script='\n'.join(rows[start:(headers[j+1][0] if j+1<len(headers) else end)]),language='uz',sport='hockey' if sport=='hockey' else '') for j,(start,title) in enumerate(headers)]
+    blocks=[Block(title=title,script='\n'.join(rows[start:(headers[j+1][0] if j+1<len(headers) else end)]),language='uz',sport=sport) for j,(start,title) in enumerate(headers)]
     return Block(title='Boshlanish',uid='intro',kind='intro',language='uz',script='\n'.join(intro)),blocks,Block(title='Yakun',uid='outro',kind='outro',language='uz',script='\n'.join(rows[end:]))
 
 

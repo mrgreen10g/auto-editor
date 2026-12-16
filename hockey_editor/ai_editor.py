@@ -18,11 +18,20 @@ def _analyze(plan,block,cache,cancel,log,football):
     reference=forecast_text(clean) if not football or clean.script.strip() else '';folder=Path(cache)/'ai-editor';folder.mkdir(parents=True,exist_ok=True)
     started=time.monotonic();reports=[];eligible=[];complete=True
     try:
-        with local_ai.Session(cancel) as session:
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            session=local_ai.Session(cancel)
+            running=None
+            def start():
+                nonlocal running
+                if running is None:
+                    running=stack.enter_context(session)
+                    running.deadline=started+config['seconds']
+                return running
             directed=None
             if football:
                 from .football_director import direct
-                directed=direct(plan,block,session,folder,config,started+config['seconds'],cancel,log)
+                directed=direct(plan,block,session,folder,config,started+config['seconds'],cancel,log,start=start)
                 complete=len(directed)==len(plan.lines)
             for i,line in enumerate(plan.lines if football else plan.lines[:config['tasks']]):
                 if cancel.is_set() or not football and time.monotonic()-started>config['seconds']:complete=False;break
@@ -34,12 +43,16 @@ def _analyze(plan,block,cache,cancel,log,football):
                 stamp=hashlib.sha256(json.dumps([prompt,session.spec['sha'],heard],ensure_ascii=False).encode()).hexdigest();path=folder/(stamp+'.json')
                 try:result=directed.get(i,{}) if football else json.loads(path.read_text(encoding='utf-8'))
                 except (OSError,ValueError):
-                    response=session.request('/v1/chat/completions',dict(messages=[dict(role='system',content=prompt),dict(role='user',content=json.dumps({'speech':heard},ensure_ascii=False))],temperature=0,max_tokens=160,response_format={'type':'json_object'},chat_template_kwargs={'enable_thinking':False}),90)
+                    response=start().request('/v1/chat/completions',dict(messages=[dict(role='system',content=prompt),dict(role='user',content=json.dumps({'speech':heard},ensure_ascii=False))],temperature=0,max_tokens=160,response_format={'type':'json_object'},chat_template_kwargs={'enable_thinking':False}),90)
                     result=json.loads(response['choices'][0]['message']['content'])
-                    if result.get('role') not in ROLES:continue
+                    if result.get('role') not in ROLES:
+                        complete=False
+                        continue
                     path.write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8')
                 role=result.get('role')
-                if role not in ROLES:continue
+                if role not in ROLES:
+                    complete=False
+                    continue
                 focus=result.get('focus')
                 if not isinstance(focus,str) or focus not in heard or not 2<=len(focus.split())<=7:focus=''
                 reports.append(dict(line=i,start=line.start,end=line.end,role=role,text=heard,focus=focus,show=result.get('show','side')))
@@ -49,7 +62,9 @@ def _analyze(plan,block,cache,cancel,log,football):
                 from .review import semantic_conflict
                 if semantic_conflict(reference,heard,block.language):continue
                 if time.monotonic()-started>config['seconds']:complete=False;continue
-                verdict=session.judge(dict(script=reference,recognized=heard))
+                if getattr(block,'card_overrides',{}) or getattr(block,'edit_plan',None):continue
+                if not any(c.title=='ПРОГНОЗ' for c in plan.cards):continue
+                verdict=local_ai.prediction_verdict(folder,session,dict(script=reference,recognized=heard),start)
                 if verdict['verdict']!='equivalent':continue
                 eligible.append((i,line))
         # Apply only after the whole bounded scan: another take must not overwrite the first.

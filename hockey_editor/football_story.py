@@ -4,7 +4,8 @@ import re
 from difflib import SequenceMatcher
 from .graphics import block_teams
 from .team_names import football_positions
-from .uz_football_facts import digits,norm,visual,classify
+from .uz_football_facts import digits,norm,visual,classify,NO_WIN,NO_LOSS
+from .football_facts import without_clock
 from .uzbek import number
 from .timeline import Card
 
@@ -113,7 +114,7 @@ def facts(text,kind):
     if kind=='EHTIMOL VA XAVF' or re.search(CAUTION,s):return []
     if re.search(r"\b(?:tanlovim|tanlovimiz|kafolat|prognozim)\w*|\b(?:qilsa|topsa|chiqsa|o'tsa|tursa|tugasa|yakunlansa|yutsa)\b",s):return []
     # Exclude clock times and the trailing half of scores from quantity parsing.
-    if re.search(r"soat|vaqt",s):s=re.sub(r"\d{1,2}:\d\d","",s)
+    s=without_clock(s)
     if re.search(r"o'rindan.+o'rin.+(?:play|pley)|kamida.+gol.+(?:mumkin|taxmin)|ta (?:uchrashuv|o'yin).*tahlil qil",s):return []
     if 'hisob' in s and not re.search(r"soat|vaqt|sxema",s):
         s=re.sub(r"(?<![\d-])(\d)\s*[-— ]\s*(\d)(?![\d-])(?=\s+hisob)",r"\1:\2",s)
@@ -124,7 +125,7 @@ def facts(text,kind):
     for item in items:
         if item['label']==PTS and re.search(r"farq\w*.{0,10}"+re.escape(item['value'])+r"\s*(?:ta )?ochko",s):
             item['label']='Ochkolar farqi'
-    if re.search(r"g'alaba (?:qozonma|qozonolma|qozona olma)|g'alabasiz",s):
+    if re.search(NO_WIN,s):
         items=[m for m in items if m['label']!=WIN]
         if re.search(r"\d+ (?:ta )?(?:o'yin|uchrashuv)",s):
             items.append(dict(value='0',label=WIN))
@@ -133,7 +134,7 @@ def facts(text,kind):
     if re.search(r"gol ura olma|gol urmagan|golni bekor|yutgan emas",s):
         items=[m for m in items if m['label'] not in (GF,WIN)]
     # Uzbek negative suffixes must not turn a clean run into a defeat.
-    if re.search(r"mag'lubiyat(?:i|ga)? (?:yo'q|uchrama)|mag'lubiyatsiz|mag'lub bo'lma|yutqazma",s):
+    if re.search(NO_LOSS,s):
         items=[m for m in items if m['label']!=LOSS]
         if re.search(r"\d+ ta uchrashuv",s):items.append(dict(label=LOSS,value='0'))
     if re.search(r"durang\w* yo'q",s):
@@ -152,7 +153,7 @@ def topic(text,kind,ai=''):
     s=re.sub("nazorata","nazorati",s)
     s=re.sub(r"\bqaniyatlardan|\bqarovatlardan","qanotlardan",s)
     for pattern,label in (
-        (r"mag.lubiyatsiz|mag.lub bo.lma|mag.lubiyatga uchrama|yutqazma","Mag‘lubiyatsiz seriya"),
+        (NO_LOSS,"Mag‘lubiyatsiz seriya"),(NO_WIN,"G‘alabasiz seriya"),
         (r"quruq g.alaba","Quruq g‘alaba"),(r"golsiz durang|go.lsiz durang","Golsiz durang"),
         (r"o.z maydon\w*.{0,55}kuchli raqib","Uyda kuchli raqibga qarshi"),
         (r"uy\w*.{0,20}safar","Uy va safar natijalari"),

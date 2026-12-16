@@ -35,6 +35,38 @@ def load_materials(project):
     project.asset_folder,project.assets=load_kit(kit_path(project.profile,project.presenter))
 
 
+def has_edits(project):
+    return bool(project.recording_times or project.episode_plan or any(
+        b.events or b.card_overrides or b.edit_plan or b.asr_lines or b.source_hint or b.forecast
+        or b.archive_pool or b.featured_pairs or b.top5_rank or b.match_ids
+        for b in (project.intro,*project.blocks,project.outro)))
+
+
+def _switch_state(project,previous):
+    # Only fields reset below. These per-template drafts stay out of project v7.
+    import copy
+    blocks=[project.intro,*project.blocks,project.outro]
+    inputs=(tuple(project.host_paths()),sorted(project.microphones.items()),
+            [(b.uid,b.title,b.script) for b in blocks],[(m.id,m.path) for m in project.matches])
+    fields='top5_rank sport forecast featured_pairs archive_pool language events event_search_key edit_plan edit_key card_overrides source_hint asr_lines speech_key speech_cards match_ids'
+    def pick(obj,names):
+        return {key:getattr(obj,key) for key in names.split()}
+    drafts=project.__dict__.setdefault('_format_drafts',{})
+    drafts[project.profile,previous]=copy.deepcopy((
+        inputs,pick(project,'episode_plan episode_key recording_times full_video whole_episode'),
+        pick(project.settings,'width height insert_frequency wobble subtitles'),
+        [pick(b,fields) for b in blocks],[m.sport for m in project.matches]))
+    def restore():
+        saved=drafts.pop((project.profile,project.presenter),None)
+        if saved is None or saved[0]!=inputs:return
+        _,header,settings,rows,sports=saved
+        vars(project).update(header)
+        vars(project.settings).update(settings)
+        for block,row in zip(blocks,rows):vars(block).update(row)
+        for match,sport in zip(project.matches,sports):match.sport=sport
+    return restore
+
+
 def apply_profile(project,profile,presenter=None):
     if profile not in {p for values in PROFILES.values() for p,_ in values}:raise ValueError('Неизвестный шаблон.')
     previous=presenter_for(project.profile,project.presenter)
@@ -50,6 +82,7 @@ def apply_profile(project,profile,presenter=None):
                 if block.edit_plan and any(c.get('asset') for c in block.edit_plan.get('cards',[])):
                     block.edit_key=''
         return
+    restore=_switch_state(project,previous)
     previous_profile=project.profile
     was_short=project.profile.endswith('_shorts')
     # Shorts turn motion off. Do not copy that default into a long episode
@@ -72,7 +105,7 @@ def apply_profile(project,profile,presenter=None):
         block.top5_rank=0
         block.sport='combat' if profile.startswith(('uz_combat','ru_combat')) else 'football' if 'football' in profile else 'cs' if profile=='ru_cs' else 'hockey';block.forecast='';block.featured_pairs=[]
         block.archive_pool=[]
-        block.language=language;block.events=[];block.edit_plan=None;block.edit_key='';block.card_overrides={};block.source_hint=[];block.asr_lines=[];block.speech_key='';block.speech_cards={}
+        block.language=language;block.events=[];block.event_search_key='';block.edit_plan=None;block.edit_key='';block.card_overrides={};block.source_hint=[];block.asr_lines=[];block.speech_key='';block.speech_cards={}
     if profile=='ru_cs' or previous_profile=='ru_cs' or profile.startswith(('uz_combat','ru_combat')) or any(s.sport=='combat' for s in project.matches):
         for block in project.blocks:block.match_ids=[]
     else:
@@ -82,4 +115,4 @@ def apply_profile(project,profile,presenter=None):
     try:
         load_materials(project)
     except (OSError,ValueError):pass
-
+    restore()

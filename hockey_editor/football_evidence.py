@@ -81,9 +81,10 @@ def evidence_focus(text,focus):
 def reference_facts(heard,reference,kind,teams):
     """Recover a damaged unit only if the heard value and referent agree."""
     from .football_story import facts,matches,CAUTION,clean
+    from .uz_football_facts import NO_LOSS,NO_WIN
     if not reference:return []
     s=clean(heard);src=clean(reference)
-    if any(re.search(CAUTION+r"|emas|yo'q|magan|g'alabasiz|bo'lma|\?",v) for v in (s,src)):return []
+    if any(re.search(CAUTION+'|'+NO_LOSS+'|'+NO_WIN+r"|emas|yo'q|magan|bo'lma|\?",v) for v in (s,src)):return []
     names=lambda t:{name for _,_,name in matches(teams,t)}
     if names(reference)!=names(heard) or len(names(heard))>1:return []
     numbers=lambda t:sorted(re.findall(r'\d+(?::\d+)?',t))

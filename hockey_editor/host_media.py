@@ -12,6 +12,15 @@ def identity(path):
     return [str(p.resolve()),st.st_size,st.st_mtime_ns]
 
 
+def recording_identity(project):
+    """Keep the original fingerprint when camera audio alone is used."""
+    paths=project.host_paths()
+    mics=getattr(project,'microphones',{})
+    if not any(mics.get(p) for p in paths):
+        return [identity(p) for p in paths]
+    return [[identity(p),identity(mics.get(p))] for p in paths]
+
+
 def sources(project,cache=None,cancel=None,log=lambda _:None):
     result=[];cursor=0
     for path in project.host_paths():
@@ -136,8 +145,8 @@ def prepare_base(engine,plan,base):
              '[vmain][duck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.85:level=false:latency=true[audio]']
     else:fl.append('[voice]alimiter=limit=0.85:level=false:latency=true[audio]')
     graph=engine.cache/'multi-base-filter.txt';graph.write_text(';\n'.join(fl),encoding='utf-8')
-    key=hashlib.sha256(json.dumps([plan.media,fl,[identity(path) for path in paths],identity(p.music)]).encode()).hexdigest()
-    ready=engine.cache/'multi-base-ready.txt'
+    key='multi:'+hashlib.sha256(json.dumps([plan.media,fl,[identity(path) for path in paths],identity(p.music)]).encode()).hexdigest()
+    ready=engine.cache/'host-prepared-v2.txt'
     if base.exists() and ready.exists() and ready.read_text()==key:return
     ready.unlink(missing_ok=True)
     run(args+['-filter_complex_threads','2','-filter_complex_script',graph,'-map','[video]','-map','[audio]',

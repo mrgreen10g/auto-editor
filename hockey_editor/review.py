@@ -204,6 +204,15 @@ def heard_context(plan,start,end,line=None):
     return ' '.join(values) or (line.recognized if line else '')
 
 
+def require_approval(project,plan,index):
+    from .goals import unresolved
+    blocks=project.blocks if project.whole_episode else [project.blocks[index]]
+    if pending(plan):
+        raise ValueError('Перед экспортом подтвердите спорные фразы и плашки.')
+    if project.settings.insert_frequency!='none' and any(unresolved(b) for b in blocks):
+        raise ValueError('Перед экспортом подтвердите игровые вставки или оставьте ведущего.')
+
+
 def pending(plan):return [x for x in plan.review_items if x['status']=='pending']
 
 

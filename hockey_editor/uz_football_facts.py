@@ -2,6 +2,7 @@
 import re
 from .uzbek import norm,number
 from .timeline import Card
+from .football_facts import without_clock
 
 ONES={norm(number(n)):n for n in range(10)}
 TENS={norm(number(n)):n for n in range(10,100,10)}
@@ -45,21 +46,31 @@ RULES=[
 ]
 
 def classify(text):
- t=norm(digits(text))
+ t=without_clock(norm(digits(text)))
  if '?' in t or re.search(r'telegram|havola|obuna|izoh|assalomu|ko.rishguncha|prognoz|tanlov|\b[px]\s*(?:ikki|bir|1|2)\b|\b(?:1x|x2)\b',t):return ''
  kind=next((label for label,pattern in RULES if re.search(pattern,t)), '')
  if not kind:return ''
  if re.search(r'\bagar\b|mumkin|ehtimol|kutil|kafolat|degani emas',t):return 'EHTIMOL VA XAVF'
  return kind
 
+NO_WIN=r"g'alaba (?:qozonma|qozonolma|qozona olma|yo'q)|g'alabasiz"
+NO_LOSS=r"mag'lubiyat(?:i|ga)? (?:yo'q|uchrama)|mag'lubiyatsiz|mag'lub bo'lma|yutqazma"
+
+def result_series(text):
+ t=norm(text)
+ if re.search(NO_WIN+'|'+NO_LOSS+r'|qozonma|olma|emas|yo.q',t):return None
+ return re.search(r"ketma.ket\s+(\d+)\s*(?:ta\s*)?(g'alaba|mag'lubiyat)(?:ni|ga|lar)?\b",t)
+
 def visual(text,title):
- source=digits(text);t=norm(source);t=re.sub(r'(\d+)\s*[-–]\s*(ta|tasi|tadan)\b',r'\1 \2',t);items=[]
+ source=digits(text);t=without_clock(norm(source));t=re.sub(r'(\d+)\s*[-–]\s*(ta|tasi|tadan)\b',r'\1 \2',t);items=[]
  if title!='EHTIMOL VA XAVF' and not re.search(r'qozona olma|gol ura olma|golni bekor|degani emas',t):
   pattern=r'(?P<n>\d+(?:[.,]\d+)?)\s*(?:(?:ta(?:dan|si)?|marta)\s*)?(?P<a>(?:(?:urilgan|o.tkazib yuborilgan|aniq|muhim|so.nggi|oxirgi)\s+)*)(?P<u>%|foiz\w*|gol\w*|ochko\w*|zarba\w*|g.alaba\w*|mag.lubiyat\w*|durang\w*|uchrashuv\w*|o.yin\w*|tur(?:da|dan|ni)?\b|o.rin\w*|daqiqa\w*)'
   for m in re.finditer(pattern,t):
    if re.search(r'\d+\s+$',t[:m.start()]):continue  # Damaged ASR "10 1 ta gol" is not one goal.
    value=m['n'];unit=m['u'];context=t[max(0,m.start()-35):m.end()+30]
    label=('Gollar' if unit.startswith('gol') else 'Ochkolar' if unit.startswith('ochko') else 'Zarbalar' if unit.startswith('zarba') else 'G‘alabalar' if re.match('g.alaba',unit) else 'Mag‘lubiyatlar' if re.match('mag.lubiyat',unit) else 'Duranglar' if unit.startswith('durang') else 'Uchrashuvlar' if re.match('uchrashuv|o.yin',unit) else 'O‘rin' if re.match('o.rin',unit) else 'Daqiqa' if unit.startswith('daqiqa') else 'Tur')
+   if label=='G‘alabalar' and re.search(NO_WIN,t):continue
+   if label=='Mag‘lubiyatlar' and re.search(NO_LOSS,t):continue
    if unit=='%' or unit.startswith('foiz'):
     if not 0<=float(value.replace(',','.'))<=100:continue
     value+='%';label='To‘p nazorati' if re.search('to.p|egalik',t) else 'Foiz'
@@ -73,7 +84,7 @@ def visual(text,title):
    items.append(dict(value=value,label=label))
   # Result suffixes and time-of-day must not be confused.
   if not re.search(r'soat|vaqti',t):
-   for score in re.findall(r'\b\d{1,2}:\d{1,2}(?=\b|ga\b|da\b|dan\b|ni\b)',source):items.append(dict(value=score,label='Hisob'))
+   for score in re.findall(r'\b\d{1,2}:\d{1,2}(?=\b|ga\b|da\b|dan\b|ni\b)',t):items.append(dict(value=score,label='Hisob'))
   for m in re.finditer(r'(?:urilgan gollar(?: soni)?|o.tkazib yuborilgan gollar)\s*[—:-]\s*(\d+)\s*(?:ta)?',t):
    items.append(dict(value=m[1],label='O‘tkazilgan gollar' if m[0].startswith("o't") else 'Gollar'))
  for m in re.finditer(r"(\d+)\s*(?:marta\s*)?(yutgan|yutqazgan|durang o.ynagan)\b",t):

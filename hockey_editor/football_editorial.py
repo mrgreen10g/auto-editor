@@ -2,7 +2,7 @@
 import copy
 import re
 
-REVISION = 6
+REVISION = 7
 
 
 def concise(source, limit=110):
@@ -28,6 +28,7 @@ def concise(source, limit=110):
 
 def decorate(cards,block,lines=None,fixtures=()):
     from .football_motion import VERSION
+    from .uz_football_facts import result_series
     from .graphics import block_teams
     from .football_story import (facts,clean,collect,topic,matches,CAUTION,FORM,
         GF,GA,GAMES,WIN,LOSS,DRAW,PTS,RANK)
@@ -97,8 +98,8 @@ def decorate(cards,block,lines=None,fixtures=()):
             metrics=facts(source,c.title)
         series=None
         if not hypothetical:
-            run=re.search(r"ketma.ket\s+(\d+)\s*(?:ta\s*)?(g.alaba|mag.lubiyat)",t)
-            if run and not re.search(r"qozonma|olma|emas",t):
+            run=result_series(t)
+            if run:
                 series=dict(count=int(run[1]),result='W' if run[2].startswith('g') else 'L')
         data.update(design=VERSION,editor_revision=REVISION,layout='side',side='left',
                     subject=owner,summary=summary,headline=headline,series=series,
@@ -253,6 +254,33 @@ def restore(plan,project,block=None):
     current={x.review_id:x for x in plan.cards if x.review_id}
     blocked={x.get('line',-1) for key,x in old.items() if key not in current}
     blocked.update(c.line for c in plan.cards if c.line>=0 and old.get(c.review_id)!=asdict(c))
+    confirmed={item['id'] for item in plan.review_items if item.get('status')=='confirmed'}
+    blocked.update(c.line for c in plan.cards if c.review_id in confirmed)
+    if plan.football_cards_revision==6:
+        # Keep the director's choices, including intentional gaps. Only
+        # regenerate automatic cards exposed to the v6 numeric errors.
+        from .uz_football_facts import NO_WIN,NO_LOSS
+        from .uzbek import norm
+        from .football_facts import without_clock
+        def suspect(c):
+            v=c.visual
+            if v.get('feature')=='table':
+                from .football_scenes import owned_facts
+                from .football_story import PTS,RANK
+                rows=v.get('details',{}).get('table',[])
+                if len(rows)!=2:return False
+                near=' '.join(l.recognized or l.text for l in plan.lines[c.line:]
+                              if l.start<plan.lines[c.line].start+8)
+                owned=owned_facts([r['team'] for r in rows],near)
+                return any(owned.get((r['team'],label),{str(r[field])})!={str(r[field])}
+                           for r in rows for label,field in ((PTS,'points'),(RANK,'rank')))
+            if not (v.get('series') or v.get('metrics')):return False
+            text=norm(c.text)
+            return re.search(NO_WIN+'|'+NO_LOSS,text) or text!=without_clock(text)
+        eligible.intersection_update(c.line for c in plan.cards if c.line in eligible and suspect(c))
+        if not eligible-blocked:
+            plan.football_cards_revision=REVISION
+            return plan
     retained=[];replaced=set()
     for c in plan.cards:
         base=old.get(c.review_id)
@@ -271,6 +299,7 @@ def restore(plan,project,block=None):
         fixtures=[blk.title for blk in project.blocks if blk.kind=='analysis']
         for c in decorate(enrich(b,lines,[]),b,lines,fixtures):
             c.line+=offset
+            if c.line not in eligible or c.line in blocked:continue
             ident=plan.lines[c.line].review_id or str(c.line)
             c.review_id=hashlib.sha256(f'football-v4:{b.uid}:{ident}:{c.visual.get("side")}'.encode()).hexdigest()[:20]
             # Existing user cards always win their intervals; never trim/reorder them.

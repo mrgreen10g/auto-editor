@@ -14,9 +14,9 @@ def cpu_threads():
 
 
 def prepared_audio(project, folder, cancel, log):
-    from .host_media import analysis_source, identity
+    from .host_media import analysis_source, recording_identity
     folder = Path(folder)
-    key = hashlib.sha256(json.dumps([identity(p) for p in project.host_paths()]).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps(recording_identity(project)).encode()).hexdigest()
     target = folder/'voice.wav'
     marker = folder/'voice-ready.json'
     ready = read_json(marker, {})
@@ -39,6 +39,7 @@ def prepared_audio(project, folder, cancel, log):
             run(['-y','-i',source,'-map',audio_stream(source),'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le',partial],cancel)
             with wave.open(str(partial), 'rb') as wav:
                 frames = wav.getnframes()
+            marker.unlink(missing_ok=True)
             partial.replace(target)
             write_json(marker, {'key': key, 'frames': frames})
         finally:
@@ -127,9 +128,14 @@ def with_model(model_dir, work, log):
         model = None
         retry = False
         try:
-            log(f'Распознавание: {device.upper()}, CPU-потоков: {cpu_threads()}.')
+            from .ai_config import free_memory
+            threads=cpu_threads()
+            free=free_memory()
+            if free is not None and free<3*1024**3:
+                threads=min(threads,2 if free<1536*1024**2 else 4)
+            log(f'Распознавание: {device.upper()}, CPU-потоков: {threads}.')
             model = WhisperModel(str(model_dir), device=device, compute_type=compute,
-                                 cpu_threads=cpu_threads(), local_files_only=True)
+                                 cpu_threads=threads, local_files_only=True)
             return work(model)
         except (RuntimeError, OSError) as error:
             if device != 'cuda':

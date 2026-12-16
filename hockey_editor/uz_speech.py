@@ -16,9 +16,8 @@ TOKENIZER_REV='41f01f3fe87f28c78e2fbf8b568835947dd65ed9'
 DIGESTS={'config.json':'0bda718f9243009dfbd4163c1890ff1981c90108fe26c615cd698a49625442ec','preprocessor_config.json':'9322fbdbbb58e826043422e8bb6b23fe7976fde192d655f67547d1afdaead82d','vocabulary.json':'c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1','model.bin':'3e3aa474997013533099d8fe7d3e1c0ed0d64d96c36466c78e0edd7490889ea5','tokenizer.json':'297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd'}
 
 def recording_key(project):
-    data=[]
-    for name in project.host_paths()+[project.microphones[p] for p in project.host_paths() if project.microphones.get(p)]:
-        p=Path(name).resolve();s=p.stat();data.append([str(p),s.st_size,s.st_mtime_ns])
+    from .host_media import recording_identity
+    data=recording_identity(project)
     return hashlib.sha256(json.dumps([MODEL_REV,ASR_RECIPE,recognition_prompt(project),project.profile,[b.title for b in project.blocks],data]).encode()).hexdigest()
 
 def speech_key(project):
@@ -584,6 +583,7 @@ def synchronize(project,cache,cancel,log):
                 line=block.asr_lines[int(i)]
                 from .timeline import format_time
                 log(f"Проверьте плашку {format_time(line['start'])}–{format_time(line['end'])}: {card['text']}. Текст взят из сценария; часть слов распознана неуверенно.")
+    if project.settings.insert_frequency=='none':return
     from .uzbek import events
     from .goals import GoalScanner,propose,restore_archive_decisions
     for b in project.blocks:

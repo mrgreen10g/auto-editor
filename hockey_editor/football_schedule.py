@@ -187,6 +187,11 @@ def disagreement(part,heard,reference):
         result={}
         for m in facts(text,'TAHLIL'):result.setdefault(m['label'],set()).add(m['value'])
         return result
+    if a and b:
+        from .football_scenes import owned_facts
+        expected=owned_facts(teams,reference)
+        actual=owned_facts(teams,heard)
+        if any(k in expected and values-expected[k] for k,values in actual.items()):return True
     script=measures(reference)
     return any(k in script and v.isdisjoint(script[k]) for k,v in measures(heard).items())
 
