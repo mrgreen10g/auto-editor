@@ -77,6 +77,9 @@ def duel(block,heard):
     data = pair(heard,teams)
     if not data:
         return corroborate(heard,teams,block.script)
+    if data['unit'] in (UNIT[PTS],UNIT[RANK]):
+        from .football_scenes import standings,table_conflict
+        if table_conflict(standings(block.script,teams),heard):return
     # Speech-only coverage is possible. If a matching comparison is written,
     # verify club ownership, not just the unordered set of numbers.
     for sentence in block.script.splitlines():

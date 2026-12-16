@@ -2,7 +2,7 @@
 import copy
 import re
 
-REVISION = 7
+REVISION = 8
 
 
 def concise(source, limit=110):
@@ -104,6 +104,18 @@ def decorate(cards,block,lines=None,fixtures=()):
         data.update(design=VERSION,editor_revision=REVISION,layout='side',side='left',
                     subject=owner,summary=summary,headline=headline,series=series,
                     diagram=diagram,metrics=metrics,period='',scene='fact')
+        if not hypothetical and not data.get('results'):
+            from .football_scenes import table_conflict
+            subset=re.search(r"uchrashuv [^.,!?]{0,20}tasida (?:gol|darvoza)",t)
+            conflict=table and len(owners)==2 and table_conflict(table,raw)
+            if subset or conflict:
+                # A suppressed table/ratio must not leak back through the
+                # generic metric or side-by-side comparison fallback.
+                data.update(subject='',metrics=[],scene='fact',headline='Jamoalar formasi' if conflict else 'Jamoa formasi',series=None)
+                c.review_reason=('Проверьте принадлежность мест и очков. Данные не совпадают с таблицей.' if conflict
+                                 else 'Проверьте долю матчей и период по речи. Числа скрыты.')
+                result.append(c)
+                continue
         if table and not data.get('results') and not hypothetical:
             form={m['label']:m['value'] for m in metrics if m['label'] in FORM}
             # Do not silently attribute the other team's record to the same
@@ -256,7 +268,7 @@ def restore(plan,project,block=None):
     blocked.update(c.line for c in plan.cards if c.line>=0 and old.get(c.review_id)!=asdict(c))
     confirmed={item['id'] for item in plan.review_items if item.get('status')=='confirmed'}
     blocked.update(c.line for c in plan.cards if c.review_id in confirmed)
-    if plan.football_cards_revision==6:
+    if plan.football_cards_revision in (6,7):
         # Keep the director's choices, including intentional gaps. Only
         # regenerate automatic cards exposed to the v6 numeric errors.
         from .uz_football_facts import NO_WIN,NO_LOSS
@@ -274,7 +286,14 @@ def restore(plan,project,block=None):
                 owned=owned_facts([r['team'] for r in rows],near)
                 return any(owned.get((r['team'],label),{str(r[field])})!={str(r[field])}
                            for r in rows for label,field in ((PTS,'points'),(RANK,'rank')))
+            if v.get('scene') in ('duel','comparison') and not v.get('results'):
+                from .football_scenes import standings,table_conflict
+                from .graphics import block_teams
+                section=next((s for s in sections if s['line_start']<=c.line<s['line_start']+s['line_count']),{})
+                owner=blocks.get(section.get('block_id'),block)
+                if owner and table_conflict(standings(owner.script,block_teams(owner.title)),c.text):return True
             if not (v.get('series') or v.get('metrics')):return False
+            if 'tasida' in norm(c.text):return True
             text=norm(c.text)
             return re.search(NO_WIN+'|'+NO_LOSS,text) or text!=without_clock(text)
         eligible.intersection_update(c.line for c in plan.cards if c.line in eligible and suspect(c))

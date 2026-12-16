@@ -76,6 +76,34 @@ def main():
                 assert row.get('evaluated') and row['calls']<=6
                 if name=='warm' and not report['cold'].get('failed'):
                     assert row['cached'] and row['calls']==0
+        # Test the multi-match request shape with real inference. The same
+        # local paragraph indices must map back to each match separately.
+        from hockey_editor.football_budget import shortlist
+        blocks=[];spans=[];lines=[]
+        for i in range(8):
+            title=f'Klub {i+1}'
+            phrases=[f'{title} uyda {i+2} gol urdi.',f'{title} safarda {i+3} ochko oldi.']
+            team=Block(title,language='uz',sport='football',script='\n'.join(phrases))
+            blocks.append(team)
+            spans.append(dict(block_id=team.uid,start=12*i,end=12*i+12,line_start=2*i,line_count=2))
+            for phrase in phrases:
+                t=6*len(lines)
+                lines.append(Line(phrase,t,t+5,recognized=phrase))
+        grouped=Plan(0,96,[[0,96]],lines,[],[],[],96,sections=spans,edit_baseline={'cards':[],'inserts':[]})
+        project=Project(profile='uz_football',blocks=blocks)
+        parts=sections(project,grouped,0)
+        options,_=inputs(project,grouped,parts)
+        shortlist(parts,grouped,options,config)
+        with local_ai.Session(cancel) as session:
+            for phase in ('batch_cold','batch_warm'):
+                start=time.monotonic()
+                reader=Reader(session,tmp,config,cancel,print)
+                reader.fast=True
+                _,choices=select(reader,parts,outline(reader,parts),grouped,{},options)
+                report[phase]=dict(reader.stats,seconds=round(time.monotonic()-start,3))
+                print('UZ GROUPS',phase,report[phase],flush=True)
+                assert [choices[i]['ref'] for i in range(16)]==[0,1]*8
+                assert reader.stats['requests']<=(4 if phase=='batch_cold' else 0)
         (root/'local-ai-check.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print('Local AI install and inference passed.',flush=True)
 

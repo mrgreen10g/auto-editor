@@ -98,6 +98,10 @@ def clean(text):
     s=re.sub(r"\b(ikki|uch|bir|to'rt|besh|nol)\s*[-— ]\s*(ikki|uch|bir|to'rt|besh|nol)(?=\s+hisob)",lambda m:digits(m[1])+':'+digits(m[2]),s)
     s=re.sub(r"(?<=liga )uchashuv","uchrashuv",s)
     s=re.sub(r"\b(\d+)\s*-\s*(\d+)(?=\s+hisob)",r"\1:\2",s)
+    # Keep the distributive suffix. "Beshtasida" means in five of
+    # the games. It does not describe the number of goals.
+    s=re.sub(r"\bbittasida\b","1 tasida",s)
+    s=re.sub(r"\b(ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz|o'n|yigirma|o'ttiz)tasida\b",r"\1 tasida",s)
     s=digits(s)
     s=re.sub(r"(\d+) (?:ta )?(?:liga )?(?:o'yin|uchrashuv)\w*",r"\1 ta uchrashuv",s)
     s=re.sub(r"(\d+) (?:ta )?urilgan va (\d+) (?:ta )?o'tkazilgan gol",r"\1 ta urilgan gol va \2 ta o'tkazilgan gol",s)
@@ -113,6 +117,9 @@ def facts(text,kind):
     s=clean(text)
     if kind=='EHTIMOL VA XAVF' or re.search(CAUTION,s):return []
     if re.search(r"\b(?:tanlovim|tanlovimiz|kafolat|prognozim)\w*|\b(?:qilsa|topsa|chiqsa|o'tsa|tursa|tugasa|yakunlansa|yutsa)\b",s):return []
+    # Only the ratio renderer can present a subset of matches. A single
+    # "zero goals conceded" metric would silently apply to the entire period.
+    if re.search(r"uchrashuv [^.,!?]{0,20}tasida (?:gol|darvoza)",s):return []
     # Exclude clock times and the trailing half of scores from quantity parsing.
     s=without_clock(s)
     if re.search(r"o'rindan.+o'rin.+(?:play|pley)|kamida.+gol.+(?:mumkin|taxmin)|ta (?:uchrashuv|o'yin).*tahlil qil",s):return []

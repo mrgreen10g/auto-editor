@@ -180,3 +180,28 @@ class Release16(unittest.TestCase):
             self.assertEqual(speech_cache.with_model('test',lambda _: 42,lambda _:None),42)
             self.assertEqual(create.call_args.kwargs['cpu_threads'],2)
             create.return_value.model.unload_model.assert_called_once()
+
+    def test_conflicting_metrics_cannot_return_as_side_cards(self):
+        from hockey_editor.uz_football_facts import editorial,enrich
+        from hockey_editor.football_angles import duel
+        for heard in ('Nasaf 5-o‘rinda, Buxoro 3-o‘rinda.', 'Nasaf 35 ochko, Buxoro 41 ochko.'):
+            with self.subTest(heard=heard):
+                lines=[Line(heard,0,6,recognized=heard)]
+                cards=editorial(enrich(self.block,lines,[]),self.block,lines)
+                self.assertTrue(cards)
+                self.assertTrue(all(c.review_reason and not c.visual['metrics'] for c in cards))
+                self.assertFalse(duel(self.block,heard))
+
+    def test_spoken_fraction_preserves_scope(self):
+        from hockey_editor.uz_football_facts import editorial,enrich
+        from hockey_editor.football_story import facts,GA
+        text='Nasaf so‘nggi sakkiz o‘yinning beshtasida gol o‘tkazmadi.'
+        self.assertNotIn(dict(value='0',label=GA),facts(text,'TAHLIL'))
+        lines=[Line(text,0,6,recognized=text)]
+        self.block.script='Nasaf so‘nggi 8 o‘yinning 5 tasida gol o‘tkazmadi.'
+        card,=editorial(enrich(self.block,lines,[]),self.block,lines)
+        self.assertEqual(card.visual.get('feature'),'frequency')
+        self.block.script=self.block.script.replace('5','4')
+        card,=editorial(enrich(self.block,lines,[]),self.block,lines)
+        self.assertTrue(card.review_reason)
+        self.assertFalse(card.visual['metrics'])

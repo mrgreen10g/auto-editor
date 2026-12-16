@@ -16,6 +16,13 @@ def owned_facts(teams,text):
     return result
 
 
+def table_conflict(table,text):
+    if not table:return False
+    owned=owned_facts([r['team'] for r in table],text)
+    return any(owned.get((r['team'],label),{str(r[field])})!={str(r[field])}
+               for r in table for label,field in ((PTS,'points'),(RANK,'rank')))
+
+
 def standings(script,teams):
     result={}
     for line in script.splitlines():
