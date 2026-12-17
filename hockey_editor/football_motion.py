@@ -161,7 +161,7 @@ def filter_motion(c,x,y,animate,wobble):
         y=f'{y}+3.8*cos({phase}*.83)+({float(dy)})*{follow}'
     return filt,str(x),str(y)
 
-def camera(plan,profile):
+def camera(plan,profile,*,placed=None):
     from .timeline import zoom_windows
     if profile!='uz_football':return zoom_windows(plan.duration,plan.inserts)
     stops=[(c.start,c.end+.2) for c in plan.inserts]+[(c.start,c.end) for c in plan.cards
@@ -178,13 +178,15 @@ def camera(plan,profile):
         direction=line.direction
         if direction.get('camera')=='hold':
             stops.append((line.start,line.end))
-    for line in plan.lines:
+    for index,line in enumerate(plan.lines):
         if line.direction.get('camera')!='push':continue
         point=cue(line,line.direction.get('focus',''))
         limit=next((s['end'] for s in plan.sections if s['start']<=point<s['end']),plan.duration)
         a=max(line.start,point-.15)
         d=min(limit,plan.duration,a+4.4,line.end+.6)
-        if d-a>=3 and free(a,d):result.append((a,a+.62,d-.79,d))
+        if d-a>=3 and free(a,d):
+            result.append((a,a+.62,d-.79,d))
+            if placed is not None:placed.add(index)
     # Select a small number of held close-ups at strong spoken cues.
     for c in sorted(plan.cards,key=lambda c:(not c.visual.get('emphasis'),c.start)):
         if not active(c,profile) or fullscreen(c) or c.visual.get('scene') in ('fixture','comparison'):continue

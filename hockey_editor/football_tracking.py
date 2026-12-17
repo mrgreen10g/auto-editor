@@ -1,7 +1,9 @@
 """Bounded local placement pass. A missing face is never a reason to lose a card."""
 from pathlib import Path
+from .run_stats import timed
 from .media import Cancelled
 
+@timed('placement')
 def track(plan,project,cancel,log):
     from .live_timeline import media_rows
     from .football_art import dimensions

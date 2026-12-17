@@ -28,8 +28,13 @@ def show(app):
         ttk.Label(row,text=label).grid(row=i,column=0,sticky='w',pady=3)
         var=tk.StringVar(value=str(config[key]));fields[key]=var
         ttk.Spinbox(row,from_=lo,to=hi,textvariable=var,width=12).grid(row=i,column=1,sticky='w',padx=8)
+    modes=list(ai_config.FOOTBALL_MODES)
+    ttk.Label(row,text='Монтаж УЗ-футбола').grid(row=5,column=0,sticky='w',pady=3)
+    mode=ttk.Combobox(row,state='readonly',values=list(ai_config.FOOTBALL_MODES.values()),width=42)
+    mode.current(modes.index(config.get('football_mode','fast')))
+    mode.grid(row=5,column=1,sticky='ew',padx=8)
     row.columnconfigure(1,weight=1)
-    ttk.Label(body,text='После установки анализ работает без интернета и оплаты API.\nФутбол УЗ · лонги Сардора и Саида. ИИ выбирает ключевые фразы, графику, наезды и перебивки. На запросы отводится до 240 с за выпуск, при нехватке ОЗУ до 150 с. Результаты доступны в экспорте по кнопке «Статистика».\nДля остальных шаблонов доступна проверка спорных фраз. Перед запуском проверяется ОЗУ.',wraplength=700).pack(anchor='w')
+    ttk.Label(body,text='После установки анализ работает без интернета и оплаты API.\nФутбол УЗ · лонги Сардора и Саида. ИИ выбирает ключевые фразы, графику, наезды и перебивки. Чем подробнее режим, тем больше реплик получит модель. Действует меньший из двух лимитов — режима и прохода. При нехватке ОЗУ максимум 150 с. Для полных 15 минут задайте 900 секунд. Результаты доступны в экспорте по кнопке «Статистика».\nДля остальных шаблонов доступна проверка спорных фраз. Перед запуском проверяется ОЗУ.',wraplength=700).pack(anchor='w')
     active=tk.BooleanVar(value=local_ai.enabled())
     ttk.Checkbutton(body,text='Включить анализ ИИ и проверку спорных фраз',variable=active).pack(pady=10,anchor='w')
     status=tk.StringVar(value='Выбранная модель установлена.' if local_ai.ready() else 'Выбранная модель ещё не установлена.')
@@ -41,6 +46,7 @@ def show(app):
             value={k:int(v.get()) for k,v in fields.items()};value['model']=choices[model.current()]
             for key,lo,hi in [('threads',1,min(32,cpus)),('context',2048,8192),('tasks',1,200),('seconds',30,3600)]:
                 if not lo<=value[key]<=hi:raise ValueError(f'{key}: допустимо от {lo} до {hi}.')
+            value['football_mode']=modes[mode.current()]
             ai_config.save(value);data=preferences.read();data['local_ai_enabled']=active.get();preferences.write(data)
             status.set('Настройки сохранены. '+('Модель установлена.' if local_ai.ready() else 'Установите выбранную модель.'));return True
         except (ValueError,TypeError) as e:status.set('Проверьте настройки: '+str(e));return False
@@ -78,7 +84,7 @@ def show(app):
         view.geometry('920x630');view.transient(w)
         text=ScrolledText(view,wrap='word',font=('Segoe UI',11),padx=16,pady=12)
         text.pack(fill='both',expand=True)
-        text.insert('1.0',timeline_text(app.plan,app.project.settings.zoom))
+        text.insert('1.0',timeline_text(app.plan,app.project.settings.zoom,app.project))
         text.configure(state='disabled')
     if app.project.profile=='uz_football':
         ttk.Button(tools,text='Пересобрать план ИИ',command=replan).pack(side='left')

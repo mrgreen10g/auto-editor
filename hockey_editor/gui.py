@@ -1198,7 +1198,6 @@ class App(EpisodeMixin,MatchMixin):
                 elif render:
                     with stats.phase('render'):
                         result=engine.render(plan,target)
-                        run_stats.output(plan,engine.project)
                     self.jobs.put(('result',result))
             except Cancelled:
                 self.jobs.put(('cancelled',None))

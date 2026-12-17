@@ -1,6 +1,7 @@
 """Score changes produce reviewable candidates, never substitute another match."""
 from dataclasses import dataclass, asdict
 from pathlib import Path
+from .run_stats import timed
 import copy
 import hashlib
 import json
@@ -388,6 +389,7 @@ def cut_candidate(source, selection, directory, cancel):
     return target
 
 
+@timed('footage_prep')
 def montage_block(project, index, cache, cancel):
     from .event_search import needs_search
     block = copy.deepcopy(project.blocks[index])

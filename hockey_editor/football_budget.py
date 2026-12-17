@@ -12,7 +12,7 @@ GIB = 1024**3
 
 class BudgetSession:
     """Open the CPU server on the first cache miss, on the owning thread."""
-    def __init__(self,cancel,log):
+    def __init__(self,cancel,log,lines=0):
         self.log = log
         self.cancel = cancel
         self.stack = ExitStack()
@@ -21,7 +21,11 @@ class BudgetSession:
         self.spec = local_ai.model_spec(self.config)
         self.reason = ''
         self.calls = 0
-        self.config['seconds'] = min(240,self.config['seconds'])
+        mode=self.config.get('football_mode','fast')
+        if mode=='auto':
+            mode='fast' if lines<=30 else 'extended' if lines<=90 else 'deep'
+        limit={'extended':480,'deep':900}.get(mode,240)
+        self.config['seconds']=min(limit,self.config['seconds'])
         available = local_ai.free_memory()
         if available is not None:
             headroom = available/GIB-self.spec['ram']
@@ -30,6 +34,9 @@ class BudgetSession:
                 self.config['tasks'] = min(self.config['tasks'],5)
                 self.config['seconds'] = min(self.config['seconds'],150)
                 self.config['threads'] = min(self.config['threads'],4)
+        seconds=self.config['seconds']
+        self.config['coverage']=1 if seconds<=240 else 2 if seconds<=480 else 3
+        self.config['requests']=6*self.config['coverage']
         self.deadline = time.monotonic()+self.config['seconds']
         self.log(f"ИИ · До {self.config['seconds']} с на выпуск, контекст {self.config['context']}, "
                  f"потоков {self.config['threads']}. Настройки модели сохранены.")
@@ -86,9 +93,11 @@ class BudgetSession:
 def shortlist(parts,plan,options,config):
     """Cover every analysis. Include context neighbours and space for novel speech."""
     fast = sum(len(p['ids']) for p in parts)>10
-    size = 4 if config['context']<3072 else 7
+    # Grow the number of bounded batches, never the model context.
+    factor=config.get('coverage',1)
+    size = (4 if config['context']<3072 else 7)*factor
     active = [p for p in parts if any(not options[i]['locked'] for i in p['ids'])]
-    per_part = min(size,max(2,21//max(1,len(active))),config['tasks'])
+    per_part = min(size,max(2,21*factor//max(1,len(active))),config['tasks'])
     selected = set()
     for part in parts:
         seen = set()
@@ -131,6 +140,14 @@ def shortlist(parts,plan,options,config):
         part['picks'] = picks
         part['fast'] = fast
         selected.update(picks)
+    # In a longer pass avoid a separate nomination call just to discard
+    # one remaining line. Keep the per-request and per-episode ceilings.
+    if factor>1:
+        for part in active:
+            remaining=set(part['eligible'])-part['picks']
+            if len(remaining)==1 and len(part['picks'])<config['tasks'] and len(selected)<21*factor:
+                part['picks'].update(remaining)
+                selected.update(remaining)
     return selected
 
 
@@ -165,7 +182,7 @@ def _nomination_room(active,config):
                 calls+=1
                 used=0
             used+=count
-    return calls<6
+    return calls<config.get('requests',6)
 
 
 def cast(reader,parts,plan,options):

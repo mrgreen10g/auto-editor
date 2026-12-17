@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 from . import local_ai,run_stats
+from .football_outcomes import impact,STATUS,REASONS,prepared
 from .football_budget import BudgetSession,shortlist,cast
 from .editing import validate_plan
 from .football_planner import Reader,sections,outline,select,audit
@@ -45,7 +46,7 @@ def match_predictions(reader,plan,parts,decisions):
         try:
             verdict=local_ai.prediction_verdict(reader.folder,reader.session,
                 dict(script=reference,recognized=heard),lambda:reader.session,reader.stats,
-                allow_request=not reader.fast or reader.session.calls<6)
+                allow_request=not reader.fast or reader.session.calls<reader.config.get('requests',6))
         except Exception:
             reader.check()
             continue
@@ -65,34 +66,6 @@ def enhance(engine,plan):
     return direct(engine,plan)
 
 
-def impact(plan,result,choices,changes,zoom):
-    """Count verified timeline changes. A suggestion that kept the same
-    format is neither a new card nor a rejection."""
-    from .football_motion import camera,fullscreen
-    before=set(camera(plan,'uz_football')) if zoom else set()
-    after=set(camera(result,'uz_football')) if zoom else set()
-    metrics=dict(proposed=0,added=0,full=0,clips=len(result.inserts)-len(plan.inserts),
-                 comparisons=0,rejected=0,evaluated=len(choices),
-                 zooms=max(len(before-after),len(after-before)))
-    for i,choice in choices.items():
-        line=result.lines[i]
-        action=changes.get(i,{}).get('show',choice['show'])
-        old=[c for c in plan.cards if c.line==i]
-        new=[c for c in result.cards if c.line==i]
-        if choice['role']!='analysis':continue
-        if not old and action in ('side','full','compare'):metrics['proposed']+=1
-        if not old and new:metrics['added']+=len(new)
-        if any(map(fullscreen,new)) and not any(map(fullscreen,old)):metrics['full']+=1
-        info=line.direction
-        if info.get('compared'):metrics['comparisons']+=1
-        visible=any(a<line.end and line.start<d for a,_,_,d in after)
-        accepted={'full':any(map(fullscreen,new)),'side':any(not fullscreen(c) for c in new),
-            'compare':info.get('compared'),'cutaway':info.get('inserted'),'hold':not new and not visible,
-            'push':visible and info.get('camera')=='push','duplicate':info.get('removed')}
-        if action in accepted and not accepted[action]:metrics['rejected']+=1
-    return metrics
-
-
 @run_stats.timed('ai')
 def direct(engine,plan):
     project=engine.project
@@ -110,9 +83,10 @@ def direct(engine,plan):
             log('ИИ · Нет распознанной речи для планирования.')
             return plan
         log('ИИ · Читаю сценарий выпуска и проверяю кадры ведущего.')
-        with BudgetSession(cancel,log) as session:
+        with BudgetSession(cancel,log,lines=len(plan.lines)) as session:
             reader=Reader(session,folder,session.config,cancel,log)
-            run_stats.note(model=session.config['model'],context=session.config['context'],budget=session.config['seconds'])
+            run_stats.note(model=session.config['model'],context=session.config['context'],budget=session.config['seconds'],
+                           football_mode=session.config.get('football_mode','fast'))
             options,clips=inputs(project,plan,parts)
             selected=shortlist(parts,plan,options,session.config)
             reader.fast=any(part.get('fast') for part in parts)
@@ -161,8 +135,8 @@ def direct(engine,plan):
             track(partial,project,cancel,log)
         commit(result,touched)
         validate_plan(result)
-        final=summary(result,project.settings.zoom)
-        measured=impact(plan,result,choices,corrections,project.settings.zoom)
+        final=summary(prepared(result,project),project.settings.zoom)
+        measured=impact(plan,result,choices,corrections,project.settings.zoom,project)
         added=measured['added']
         links=sum(bool(l.direction.get('reference')) for l in result.lines)
         reader.check()
@@ -178,7 +152,10 @@ def direct(engine,plan):
                 'Повторный запуск использует готовые ответы из кеша.')
         try:
             write_json(folder/'director.json',dict(stats=counts,impact=measured,frames=len(vision),overview=overview,
-                        decisions=choices,review=corrections,draft=draft,final=final))
+                        decisions=choices,review=corrections,draft=draft,final=final,
+                        outcomes={i:{k:v for k,v in result.lines[i].direction.items()
+                                     if k in ('action','outcome','reason','adjusted','neutral','safety_hold','focus_issue')}
+                                  for i in choices}))
         except OSError as exc:log('Не удалось записать отчёт ИИ. '+str(exc)[:88])
         return result
     except Cancelled:raise
@@ -196,10 +173,11 @@ def direct(engine,plan):
             if session.reason:run_stats.note(ai_status=session.reason)
 
 
-def timeline_text(plan,zoom):
+def timeline_text(plan,zoom,project=None):
     if not plan or not any(l.direction for l in plan.lines):
         return 'В этом проекте ещё нет решений ИИ. Запустите анализ или откройте журнал обработки.'
     from .football_motion import camera,fullscreen
+    if project:plan=prepared(plan,project)
     windows=camera(plan,'uz_football') if zoom else []
     titles={s['line_start']:s['title'] for s in plan.sections if s.get('line_count')}
     roles=dict(analysis='Разбор',intro='Вступление',outro='Итоги',prediction='Прогноз',
@@ -225,5 +203,10 @@ def timeline_text(plan,zoom):
         if d.get('review'):action+='   ·   Перепроверка  —  '+actions.get(d['review'],'')
         if d.get('removed'):action+=' (повтор снят)'
         if d.get('cleared'):action+=' (оставлен ведущий)'
+        if d.get('outcome') in STATUS:
+            action+='   ·   '+STATUS[d['outcome']]
+        if d.get('reason') in REASONS:action+='\n'+REASONS[d['reason']]
+        if d.get('focus_issue'):action+='\nЦитата отклонена. '+d['focus_issue']
+        if d.get('safety_hold'):action+='\nЗащита кадра исключила наезд.'
         output.append(action+'\n')
     return '\n'.join(output)

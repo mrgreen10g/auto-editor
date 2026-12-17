@@ -19,6 +19,10 @@ def free_memory():
     return None
 
 
+FOOTBALL_MODES={'fast':'Быстрый · до 4 минут','extended':'Расширенный · до 8 минут',
+                'deep':'Подробный · до 15 минут','auto':'Автоматический · по длине выпуска'}
+
+
 def configuration():
     value=preferences.read().get('local_ai',{})
     if not isinstance(value,dict):value={}
@@ -28,7 +32,9 @@ def configuration():
         try:return max(lo,min(hi,int(value.get(key,default))))
         except (ValueError,TypeError):return default
     cpus=os.cpu_count() or 2
-    return dict(model=model,threads=number('threads',max(1,min(16,cpus//2)),1,max(1,min(32,cpus))),
+    mode=value.get('football_mode','fast')
+    if not isinstance(mode,str) or mode not in FOOTBALL_MODES:mode='fast'
+    return dict(model=model,football_mode=mode,threads=number('threads',max(1,min(16,cpus//2)),1,max(1,min(32,cpus))),
                 context=number('context',4096,2048,8192),tasks=number('tasks',40,1,200),seconds=number('seconds',600,30,3600))
 
 def model_spec(config=None):return MODELS[(config or configuration())['model']]

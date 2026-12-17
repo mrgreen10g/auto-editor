@@ -1,6 +1,7 @@
 from .music_level import bed_filter
 """Ordered source recordings: concatenate PCM for analysis, retain original video."""
 from pathlib import Path
+from .run_stats import timed
 import hashlib,json,math
 from .media import probe,run,audio_stream
 from .timeline import frame
@@ -36,6 +37,7 @@ def sources(project,cache=None,cancel=None,log=lambda _:None):
     return result
 
 
+@timed('host_prep')
 def analysis_source(project,cache,cancel,log):
     parts=sources(project,cache,cancel,log)
     if len(parts)==1:return parts[0]['path'],parts[0]['duration'],parts

@@ -605,6 +605,7 @@ def synchronize(project,cache,cancel,log):
 
 
 
+@timed('speech_align')
 def prepare(project,segments,review=False,duration=None):
     candidate=copy.deepcopy(project)
     if review and project.profile=='uz_football':

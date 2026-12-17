@@ -201,6 +201,27 @@ def peak_load(stages,phases):
     return f'{max(peaks):g}%' if peaks else 'нет замера'
 
 
+def breakdown(analysis):
+    from .football_outcomes import ACTIONS,REASONS
+    rows=analysis.get('actions')
+    if not isinstance(rows,dict) or not rows:return []
+    lines=['','Решения ИИ по типам',
+           'Всего / применено / адаптировано / уже было / на проверку / отказ']
+    for key,label in ACTIONS.items():
+        row=rows.get(key)
+        if not isinstance(row,dict):continue
+        counts=[row.get(k,0) for k in ('applied','adapted','kept','review','rejected')]
+        if all(type(n) is int and n>=0 for n in counts):
+            lines.append(label+'   '+' / '.join(map(str,[sum(counts),*counts])))
+    reasons=analysis.get('reasons',{})
+    if isinstance(reasons,dict) and reasons:
+        lines.extend(['','Причины отказов'])
+        for key,label in REASONS.items():
+            n=reasons.get(key)
+            if type(n) is int and n>0:lines.append(f'{label}   {n}')
+    return lines
+
+
 def report(stages):
     if not stages:
         return 'Пока нет замеров для этого выпуска.'
@@ -228,6 +249,12 @@ def report(stages):
                 lines.append('    В том числе распознавание   '+duration(row['speech']))
             elif row:
                 lines.append('    Распознавание речи отдельно не запускалось')
+        if k in ('cards','replan'):
+            for key,caption in [('speech_align','Привязка речи к разделам'),
+                                ('footage_prep','Подготовка игровых фрагментов'),
+                                ('host_prep','Подготовка записей ведущего'),
+                                ('placement','Проверка размещения плашек в кадре')]:
+                if key in row:lines.append('    В том числе '+caption+'   '+duration(row[key]))
         if 'ai' in row:
             lines.append('    В том числе ИИ   '+duration(row['ai']))
     lines.append('Сумма последних замеров по этапам   '+duration(total))
@@ -242,8 +269,12 @@ def report(stages):
     if analysis.get('model') in ('small','balanced','quality'):
         from .ai_config import MODELS
         lines.append(MODELS[analysis['model']]['label']+'   ·   контекст '+str(analysis.get('context','—')))
+        if 'football_mode' in analysis:
+            from .ai_config import FOOTBALL_MODES
+            name=FOOTBALL_MODES.get(analysis['football_mode'],'').split(' · ')[0]
+            if name:lines.append('Режим монтажа   '+name)
         lines.append('Лимит времени ИИ на выпуск   '+duration(analysis.get('budget')))
-    for key,total_key,label in (('eligible','lines_total','Реплик после отбора'),
+    for key,total_key,label in (('eligible','lines_total','Подходящих реплик'),
                                 ('decided','selected','Реплик с решением'),
                                 ('sections_seen','sections_total','Разделов с решением')):
         if key in analysis and total_key in analysis:
@@ -251,14 +282,19 @@ def report(stages):
     for key,label in (('calls','Запросы к модели'),('cached','Готовые ответы из кеша'),
                       ('missed','Без решения'),
                       ('failed','Ошибки запросов'),('skipped','Пропущенные группы'),
-                      ('nominated','Реплики в отборе модели'),('evaluated','Обработано реплик'),('proposed','Предложено новых плашек'),
-                      ('added','Добавлено плашек, включая полный экран'),('full','Новых полноэкранных сцен'),
+                      ('nominated','Включено по выбору модели'),('evaluated','Обработано реплик'),('proposed','Предложено новых плашек'),
+                      ('added','Добавлено плашек, включая полный экран'),
+                      ('new_failed','Новых плашек не размещено'),('neutral','Оформлено темой без цифр'),
+                      ('adjusted','Подогнано под свободное время'),('full','Новых полноэкранных сцен'),
                       ('comparisons','Добавлено сравнений'),('clips','Добавлено перебивок'),
-                      ('zooms','Изменено наездов'),('rejected','Отклонено предложений')):
+                      ('zooms','Выполнено команд ИИ на наезд' if 'actions' in analysis else 'Перестроено интервалов наезда по старому подсчёту'),
+                      ('safety_holds','Защита кадра от наезда, реплик'),('shifted','Перестроено интервалов наезда'),
+                      ('rejected','Отклонено действий всех типов')):
         if key=='evaluated' and 'decided' in analysis:
             continue
         if key in analysis:
             lines.append(label+'   '+str(analysis[key]))
+    lines.extend(breakdown(analysis))
     final = stages.get('render',stages.get('restore',analysis))
     if all(n in final for n in ('on_air','scenes','pushes','inserts')):
         lines.extend(['','В итоговом плане   '+str(final['on_air'])+' плашек, из них на весь экран   '+str(final['scenes']),
@@ -266,14 +302,19 @@ def report(stages):
     return '\n'.join(lines)
 
 
-def output(plan,project):
+def output(plan,project,*,windows=None):
+    if _current.get() is None:return
     from .football_motion import camera,fullscreen
     try:
-        from .football_motion import styled
-        cards=[styled(c,project) for c in plan.cards] if project.profile=='uz_football' else plan.cards
-        note(on_air=len(cards),scenes=sum(bool(fullscreen(c)) for c in cards),
-             pushes=len(camera(plan,project.profile)) if project.settings.zoom else 0,
-             inserts=len(plan.inserts))
+        if windows is None:
+            # Preview of the export. Never style the editable project in place.
+            from .football_outcomes import prepared
+            plan=prepared(plan,project)
+            windows=camera(plan,project.profile) if project.settings.zoom else []
+            intro=next((m['end']-m['start'] for m in plan.media if m.get('kind')=='disclaimer'),0)
+            windows=[w for w in windows if w[0]>=intro]
+        note(on_air=len(plan.cards),scenes=sum(bool(fullscreen(c)) for c in plan.cards),
+             pushes=len(windows),inserts=len(plan.inserts))
     except (AttributeError,TypeError,ValueError,KeyError):
         pass
 

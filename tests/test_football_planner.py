@@ -114,6 +114,22 @@ class PlannerTests(unittest.TestCase):
         self.enhance()
         self.assertGreater(len(self.ai.calls),calls)
 
+    def test_persisted_action_counts_match_decisions_and_survive_cache(self):
+        from hockey_editor.run_stats import Run,read,report
+        stats=Run(self.root/'measure.json')
+        for warm in (False,True):
+            with stats.phase('cards'):
+                q=self.enhance()
+            row=read(stats.path)['cards']
+            saved=json.loads((self.root/'ai-editor'/'director.json').read_text(encoding='utf-8'))
+            self.assertEqual(row['actions'],saved['impact']['actions'])
+            self.assertEqual(row['calls']==0,warm)
+            self.assertEqual(row['zooms'],1)
+            self.assertEqual(saved['outcomes']['3']['outcome'],'applied')
+            self.assertEqual(saved['outcomes']['2']['action'],'side')
+            self.assertEqual(row['added'],len(q.cards))
+            self.assertIn('Решения ИИ по типам',report(read(stats.path)))
+
     def test_entire_script_in_parts_and_no_cross_section_reference(self):
         self.block.script='\n'.join(f'{i} '+('uzun ' * 128) for i in range(45))
         other=Block('Other',script='Boshqa jamoa hujum qiladi.',language='uz',sport='football')

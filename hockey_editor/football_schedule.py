@@ -1,6 +1,7 @@
 """Convert model choices to a bounded, reversible timeline in output time."""
 import copy
 import hashlib
+import math
 import re
 from dataclasses import asdict
 from .football_director import cue
@@ -51,6 +52,8 @@ def footage(project,plan,part):
 
 def inputs(project,plan,parts):
     from .football_angles import duel
+    from .football_outcomes import cards_by_line
+    by_line=cards_by_line(plan)
     baseline={b.get('review_id'):b for b in plan.edit_baseline['cards'] if b.get('review_id')}
     decisions={r['id'] for r in plan.review_items if r['status']!='pending'}
     missing=set(baseline)-{c.review_id for c in plan.cards}
@@ -61,8 +64,8 @@ def inputs(project,plan,parts):
         clips.update(footage(project,plan,part))
         for index,i in enumerate(part['ids']):
             line=plan.lines[i]
-            cards=[c for c in plan.cards if c.line==i]
-            keep=(str(index) in part['block'].card_overrides or part['block'].kind!='analysis'
+            cards=by_line.get(i,[])
+            keep=(any(c.line!=i for c in cards) or str(index) in part['block'].card_overrides or part['block'].kind!='analysis'
                   or any(b.get('line')==i or line.start<b['end'] and b['start']<line.end for b in deleted)
                   or any(norm(label) and norm(label) in norm(line.recognized) for label in cuts))
             paired=not keep and not part['isolated'] and len(cards)<=2 and duel(part['block'],line.recognized)
@@ -98,6 +101,33 @@ def place_clip(plan,part,line,clip,frequency,focus):
     return True
 
 
+def free_slot(plan,start,limit,length):
+    """Use only the remaining speech. Never move a neighbouring cue."""
+    intervals=[(c.start-.05,c.end+.05) for c in plan.cards]
+    intervals.extend((x.start,x.end) for x in plan.inserts)
+    left=start
+    for a,z in sorted(intervals):
+        if z<=left or a>=limit:continue
+        end=min(left+length,int(a*30+1e-7)/30)
+        if end-left>=1.6-1e-6:return left,frame(end)
+        left=math.ceil(z*30-1e-7)/30
+    end=frame(min(limit,left+length))
+    if end-left>=1.6-1e-6:return left,end
+
+
+def spoken_topic(text):
+    """A neutral heading may name a subject, never a statistic or outcome."""
+    from .football_story import CAUTION,DISPUTED
+    if re.search(CAUTION+'|'+DISPUTED+r"|tanlo|kutil|stavka|izoh|youtube|(?:1x|x2)\b",text):return ''
+    if re.search(r"\bochko\w*\b",text):
+        if re.search(r"\bo'rin\w*\b|\bjadval\w*\b",text):return 'Turnir jadvalidagi o‘rin'
+        if re.search(r"\bliga\w*\b|\bchempionat\w*\b",text):return 'Chempionat ochkolari'
+    if re.search(r"\bgol\w*\b",text) and re.search(r"\bhujum\w*\b",text):return 'Hujum va gollar'
+    if re.search(r"\bdurang\w*\b",text) and re.search(r"\bmag'lubiyat\w*\b|\bg'alaba\w*\b",text):
+        return 'Jamoa natijalari'
+    return ''
+
+
 def addition(plan,part,i,action,focus,reference):
     """Re-use the broadcast renderer and numeric extraction. Qwen supplies no figures."""
     from .football_editorial import decorate
@@ -106,39 +136,58 @@ def addition(plan,part,i,action,focus,reference):
     from .graphics import block_teams
     from .uz_football_facts import visual,classify
     line=plan.lines[i];heard=line.recognized.strip()
-    if re.search(r'telegram|prognoz|obuna|tanlov|\?',clean(heard)):return
+    info=line.direction
+    def reject(code):
+        info['reason']=code
+    said=clean(heard)
+    if re.search(r'telegram|prognoz|obuna|tanlo|\?',said):return reject('promo')
     block=part['block']
     if part['isolated']:
         block=copy.copy(block);block.title='';block.script=''
     teams=[t for t in block_teams(block.title) if t]
     title=classify(heard) or 'TAHLIL'
-    if len({m[2] for m in matches(teams,heard)})>1:return
+    if len({m[2] for m in matches(teams,heard)})>1:return reject('subject')
     data=visual(heard,title)
     _,diagram=topic(heard,title,focus)
-    has_figures=bool(facts(heard,title)) and not re.search(CAUTION,clean(heard))
-    if not (has_figures or diagram or focus):return
-    if not focus and not has_figures and re.search(CAUTION,clean(heard)):return
-    start=frame(max(part['start'],line.start if has_figures else cue(line,focus)))
-    end=frame(min(part['end'],line.end,start+(6.4 if action=='full' else 4.7)))
-    if end-start<1.6 or intersects(start,end,plan.cards,margin=.05) or intersects(start,end,plan.inserts):return
+    has_figures=bool(facts(heard,title)) and not re.search(CAUTION,said)
+    backup=spoken_topic(said) if not focus and not diagram and action=='side' else ''
+    if not (has_figures or diagram or focus or backup):return reject('speech')
+    if not focus and not has_figures and re.search(CAUTION,said):return reject('speech')
+    start=frame(max(part['start'],line.start if has_figures or not focus else cue(line,focus)))
+    limit=frame(min(part['end'],line.end))
+    length=6.4 if action=='full' else 4.7
+    slot=free_slot(plan,start,limit,length)
+    if not slot:return reject('space')
+    a,z=slot
     data.update(speech=heard,focus=focus,direction=action)
-    result=decorate([Card(start,end,title,data['source'],line=i,visual=data)],block)
-    if len(result)!=1:return
+    result=decorate([Card(a,z,title,data['source'],line=i,visual=data)],block)
+    if len(result)!=1:return reject('numbers')
     c=result[0];v=c.visual
     v.update(layout='side',side='left')
     if v['scene']=='spotlight':v['scene']='fact'
-    if not (v.get('metrics') or v.get('diagram') or v.get('series') or focus):return
+    neutral=False
+    if not (v.get('metrics') or v.get('diagram') or v.get('series') or focus):
+        if not backup:return reject('numbers' if has_figures else 'speech')
+        # No suppressed number, team, generated quote or rank can leak into the graphic.
+        neutral=True
+        v.update(scene='fact',kind='O‘YIN TAHLILI',subject='',headline=backup,period='',
+                 metrics=[],series=None,formation=[],diagram='',summary='',comparable=False)
+        c.end=frame(min(z,a+3.4))
+        c.review_reason=line.review_reason
     if not v.get('metrics') and not v.get('diagram') and focus:v['headline']=focus
-    if reference and reference_facts(heard,reference,title,teams):
-        # A proposed reference never authorises silent substitution.
+    if not neutral and reference and reference_facts(heard,reference,title,teams):
         c.review_reason='В сценарии есть дополнительные показатели. Сверьте с записью.'
     if any(abs(c.start-other.start)<12 and (c.text==other.text or
-        (not v.get('metrics') and other.visual.get('headline')==v['headline'])) for other in plan.cards):return
+        (not v.get('metrics') and other.visual.get('headline')==v['headline'])) for other in plan.cards):
+        return reject('repeat')
     c.review_id=hashlib.sha256((block.uid+'|director|'+line.review_id+'|'+heard).encode()).hexdigest()[:20]
-    if any(b.get('review_id')==c.review_id for b in plan.edit_baseline['cards']):return
-    if any(other.review_id==c.review_id for other in plan.cards):return
+    if any(b.get('review_id')==c.review_id for b in plan.edit_baseline['cards']):return reject('removed')
+    if any(other.review_id==c.review_id for other in plan.cards):return reject('repeat')
     c.review_reason=c.review_reason or line.review_reason
     plan.cards.append(c)
+    if a!=start or z<frame(min(start+length,limit)):
+        info.update(adjusted=True,reason='shortened')
+    if neutral:info.update(neutral=True,reason='topic')
     return c
 
 
@@ -242,15 +291,19 @@ def schedule(project,original,parts,options,clips,decisions,changes,vision):
             obs=vision.get(i,{})
             line.direction=info=dict(role=item['role'],requested=item['show'],focus=focus,
                 reference=ref,review=edit.get('show',''),frame=obs.get('frame','unknown'))
+            if item.get('focus_issue') and not focus:info['focus_issue']=item['focus_issue']
             if item['role'] in ('false_start','service'):
                 note='ИИ · '+format_time(line.start)+' · Возможна служебная речь или незаконченная фраза.'
                 if note not in plan.warnings:plan.warnings.append(note)
             if obs.get('frame')!='medium' or obs.get('movement') in ('high','cut'):
-                info['camera']='hold'
-            if options[i]['locked'] or item['role']!='analysis':continue
+                info.update(camera='hold',safety_hold=True)
+            if options[i]['locked'] or item['role']!='analysis':
+                info['reason']='locked'
+                continue
             card=next((c for c in plan.cards if c.line==i),None)
             if disagreement(part,line.recognized,ref):
                 info['review']=action='check'
+                info['reason']='conflict'
             if (action=='compare' or (action=='full' and options[i].get('paired'))) and options[i].get('duel'):
                 merged=comparison(plan,part,i,base)
                 if merged:
@@ -259,11 +312,12 @@ def schedule(project,original,parts,options,clips,decisions,changes,vision):
                     touched[merged.review_id]=merged
                     if merged.review_reason:flag(plan,part,line,merged,ref)
                 continue
-            if options[i].get('paired'):continue
+            if options[i].get('paired') and action!='check':continue
             if action=='duplicate':
                 if not card:
                     # Do not let a mistaken duplicate label suppress a new fact.
                     action=item['show']
+                    info['effective']=action
                 elif duplicate(plan,card,edit['earlier']):
                     plan.cards.remove(card)
                     plan.edit_baseline['cards'].remove(base[card.review_id])
@@ -292,12 +346,19 @@ def schedule(project,original,parts,options,clips,decisions,changes,vision):
                 info['inserted']=place_clip(plan,part,line,clips.get(i),project.settings.insert_frequency,focus)
             if action not in ('side','full'):continue
             if not card:
-                if action=='side' and obs.get('left')=='occupied':continue
+                if action=='side' and obs.get('left')=='occupied':
+                    info['reason']='left'
+                    continue
                 card=addition(plan,part,i,action,focus,ref)
                 if not card:continue
                 info['added']=True
-                if card.review_reason:flag(plan,part,line,card,ref)
             styling(plan,card,action,focus,obs)
+            if action=='full' and not fullscreen(card) and info.get('added') and obs.get('left')=='occupied':
+                plan.cards.remove(card)
+                info.pop('added',None)
+                info['reason']='left'
+                continue
+            if info.get('added') and card.review_reason:flag(plan,part,line,card,ref)
             if info.get('added') or base.get(card.review_id)!=asdict(card):touched[card.review_id]=card
     plan.cards.sort(key=lambda c:c.start)
     plan.inserts.sort(key=lambda c:c.start)

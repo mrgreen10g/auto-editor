@@ -437,5 +437,8 @@ class Engine:
                 raise ValueError('Файл появился во время экспорта. Выберите другое имя.') from error
         finally:
             temp.unlink(missing_ok=True)
+        # Use the exact post-styling timeline and the windows sent to FFmpeg.
+        from .run_stats import output
+        output(plan,p,windows=windows)
         self.log('Готово: '+str(target))
         return target

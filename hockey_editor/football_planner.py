@@ -158,7 +158,7 @@ class Reader:
             self.stats[stage]+=1
             return cached[root]
         remaining=self.expires-time.monotonic()-reserve
-        if (not self.check() or remaining<1 or (self.fast and self.stats['requests']>=6)
+        if (not self.check() or remaining<1 or (self.fast and self.stats['requests']>=self.config.get('requests',6))
                 or (hasattr(self.session,'prepare') and not self.session.prepare())):
             self.stats['skipped']+=1
             return []
@@ -245,6 +245,20 @@ def outline(reader,parts):
             selected=[i for i in result if type(i) is int and i in allowed]
             part['keys'].extend(list(dict.fromkeys(selected))[:5])
     return [[p['block'].kind,p['title'][:60],[p['paragraphs'][j][:64] for j in p['keys'][:2]]] for p in parts]
+
+
+def focus_problem(heard,focus):
+    """Explain failed validation without persisting an untrusted excerpt."""
+    from .uz_football_facts import digits
+    from .uzbek import norm
+    from .football_evidence import QUALIFIERS
+    if not isinstance(focus,str) or not focus.strip():return 'Модель не выбрала цитату.'
+    if focus not in heard:return 'Нет дословного совпадения с речью.'
+    if not 2<=len(focus.split())<=7 or len(focus)>66:return 'Нужна фраза от 2 до 7 слов, до 66 символов.'
+    if re.search(r"\d|hisobida",digits(focus)):return 'Числа требуют отдельной проверки.'
+    if QUALIFIERS.findall(norm(heard))!=QUALIFIERS.findall(norm(focus)):
+        return 'Потеряно условие или отрицание.'
+    return 'Неполная фраза или недопустимый контекст.'
 
 
 def safe_focus(heard,focus):
@@ -353,6 +367,11 @@ def select(reader,parts,overview,plan,vision,options):
             after=plan.lines[b+1].recognized[:100] if b<ids[-1] else ''
             previous=[] if reader.fast or part.get('isolated') else prior[-3:]
             data=dict(base,before=before,after=after,previous=previous,rows=batch)
+        if config.get('coverage',1)>1:
+            instruction+=("\nUse hold for uninterrupted speech and none for repetition. Avoid a run of identical side cards. "
+                          "When left is occupied do not select side. Use push only for medium, steady framing. "
+                          "For statistics set focus to the empty string. Otherwise copy 2 to 5 complete spoken words "
+                          "or leave it empty. Never copy a whole sentence or drop a condition or negation.")
         result=reader.request('plan',instruction,data,58*len(batch)+84,reserve=config['seconds']*.19)
         valid=valid_items(result,batch)
         missing=[row for row in batch if not (valid.get(row['id'],{}).get('role') in tuple(ROLES)
@@ -376,6 +395,8 @@ def select(reader,parts,overview,plan,vision,options):
             if spoken and len(exact)==1:ref=exact[0]
             focus=safe_focus(plan.lines[i].recognized,r.get('focus'))
             decisions[i]=dict(role=r['role'],show=show,ref=ref,focus=focus)
+            if not focus and r.get('focus') and show in ('side','full'):
+                decisions[i]['focus_issue']=focus_problem(plan.lines[i].recognized,r.get('focus'))
             if ref>=0:row['matched']=ref
             row['chosen']=show
             if show!='none' and not part.get('isolated'):prior.append([i,show,focus or row.get('card','')])
