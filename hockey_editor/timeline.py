@@ -144,7 +144,9 @@ def placements(block,lines,clip_meta,duration,frequency='normal',shorts=False):
         if number==0 and idx>1 and clip.kind!='play':start=max(lines[idx-1].start,l.start-3)
         end=l.end
         if number+1<len(matched):end=min(end,lines[matched[number+1][0]].start)
-        length=clip_meta[clip.path]['duration']
+        # Several ranges may share a match path but have different bounds.
+        length=getattr(clip,'range_duration',None)
+        if length is None:length=clip_meta[clip.path]['duration']
         start=max(start,intro_end)  # The introduction belongs to the presenter.
         if clip.kind=='play' and not explicit_reference(clip.phrase):
             gap,maximum=({'low':(6,3),'normal':(3,4),'high':(1.5,4)} if shorts else {'low':(15,3.5),'normal':(8,5),'high':(3,7)})[frequency]

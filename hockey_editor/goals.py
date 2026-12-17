@@ -359,14 +359,26 @@ def unresolved(block):
     return [e for e in block.events if not e.skipped and (e.selection is None or not e.selection.accepted)]
 
 
-def cut_candidate(source, selection, directory, cancel):
+@dataclass
+class _SourceRange(Clip):
+    """Runtime only. The project keeps its original events, the plan stores Inserts."""
+    range_duration: float = 0.
+
+
+def _checked_range(source, selection):
     if source_signature(source) != selection.source_signature:
         raise ValueError('Запись матча изменилась. Выполните поиск заново.')
     info = probe(source.path)
+    if not info['video']:raise ValueError('Игровая вставка должна содержать видео.')
     if not 0 <= selection.source_start <= selection.event_time <= selection.source_end <= info['duration']+.05:
         raise ValueError('Границы эпизода выходят за запись матча.')
     duration = selection.source_end-selection.source_start
     if not .5 <= duration <= 60: raise ValueError('Длина вставки должна быть от 0,5 до 60 секунд.')
+    return duration
+
+
+def cut_candidate(source, selection, directory, cancel):
+    duration = _checked_range(source,selection)
     folder = Path(directory); folder.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha256(json.dumps([selection.source_signature, selection.source_start, selection.source_end]).encode()).hexdigest()[:24]
     target = folder/f'goal-{key}.mp4'
@@ -409,7 +421,18 @@ def montage_block(project, index, cache, cancel):
     for event in block.events:
         if event.skipped or (block.sport=='combat' and (not event.selection or not event.selection.accepted)): continue
         selection = event.selection
-        path = cut_candidate(sources[event.source_id], selection, Path(cache)/'inserts', cancel)
+        source = sources[event.source_id]
+        if (project.profile=='uz_football' and source.sport=='football' and event.kind=='play'
+                and selection.event_time<selection.source_end):
+            # Placement and export already use origin_path and absolute offsets.
+            # Do not encode every candidate just to read back its duration.
+            if cancel is not None and cancel.is_set():raise Cancelled('Отменено.')
+            duration=_checked_range(source,selection)
+            block.clips.append(_SourceRange(source.path,event.phrase,selection.event_time-selection.source_start,
+                               selection.context_label,source.path,selection.source_start,event.kind,
+                               event.flexible_source,duration))
+            continue
+        path = cut_candidate(source, selection, Path(cache)/'inserts', cancel)
         block.clips.append(Clip(str(path), event.phrase, selection.event_time-selection.source_start, selection.context_label,
                                 sources[event.source_id].path,selection.source_start,event.kind,event.flexible_source))
     return block
