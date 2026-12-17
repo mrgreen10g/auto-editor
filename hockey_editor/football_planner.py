@@ -252,9 +252,6 @@ def safe_focus(heard,focus):
     from .uzbek import norm
     focus=evidence_focus(heard,focus)
     if not focus or len(focus)>66 or re.search(r"\d|[?!\n]",digits(focus)):return ''
-    if not re.search(r'(?<!\w)'+re.escape(focus)+r'(?!\w)',heard):return ''
-    if re.search(r"(?:magan|maydi|olma|emas|yo.q|mumkin|ehtimol|agar|bo.lsa)",norm(heard)) and not re.search(
-            r"(?:magan|maydi|olma|emas|yo.q|mumkin|ehtimol|agar|bo.lsa)",norm(focus)):return ''
     if re.search(r"\b(?:va|ammo|lekin|esa|bilan|uchun|yoki|agar)[,. ]*$",norm(focus)):return ''
     return focus.strip(' .,:;!')
 

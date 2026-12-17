@@ -40,6 +40,8 @@ def split(im,v,p):
 def diagram(im,v,p):
     data=v['details']
     early=data['mode']=='early'
+    vacancy=data['mode']=='vacancy'
+    push=vacancy or data['mode']=='response'
     d=ImageDraw.Draw(im)
     label(d,(1184,82),'TAKTIKA',24,PAPER,320,'rm')
     # Tilted chalkboard. Lines, zones, markers and path share one projection.
@@ -56,7 +58,17 @@ def diagram(im,v,p):
         g.polygon([xy(l,0),xy(r,0),xy(r,1),xy(l,1)],fill=(11,88+10*(j%2),85,206))
     z=min(1,ease(p,.06,.65))
     goal=.84 if early else .82
-    if early:
+    if push:
+        # Keep the space BEHIND the advancing line for the vacancy diagram.
+        left,right=(.13,.41) if vacancy else (.52,.75)
+        g.polygon([xy(left,.12),xy(right,.12),xy(right,.88),xy(left,.88)],
+                  fill=(251,206,95,round(89*z)) if vacancy else (70,247,189,round(56*z)))
+        if vacancy and z>.3:
+            for y in (.12,.88):
+                for i in range(7):
+                    x=left+.04*i
+                    g.line([xy(x,y),xy(x+.024,y)],fill=GOLD,width=3)
+    elif early:
         for x,y in ((.08,.64),(.65,.05)):
             g.polygon([xy(x,y),xy(x+.27,y),xy(x+.27,y+.28),xy(x,y+.28)],
                       fill=(70,247,189,round(45*z)))
@@ -74,7 +86,7 @@ def diagram(im,v,p):
         k=ease(p,.04+n*.17,.58)
         if k<=0:continue
         y=round(175+(1-k)*48)
-        label(d,(x,y),data[key].upper(),47,PAPER if n==0 else MINT,480,'mm',True)
+        label(d,(x,y),data[key].upper(),47,PAPER if n==0 else MINT,440 if push else 480,'mm',True)
     if p>.12:
         d.line((584,174,683,174),fill=GOLD,width=5)
         d.polygon([(696,174),(674,161),(674,187)],fill=GOLD)
@@ -87,6 +99,12 @@ def diagram(im,v,p):
     if early:
         markers=[(x,y,MINT) for x,y in ((.07,.5),(.16,.27),(.29,.50),(.40,.23),(.50,.83),(.62,.44),(.76,.14))]
         markers.extend((x,y,GOLD) for x,y in ((.94,.5),(.84,.72),(.71,.55),(.57,.19),(.41,.62),(.31,.77),(.17,.89)))
+    if push:
+        runners=[(.31,.22,.29,.02,MINT),(.38,.51,.28,0,MINT),(.31,.78,.29,-.02,MINT)]
+        back=.22+.23*z if vacancy else .22
+        markers=[(.06,.50,MINT),(back,.40,MINT),(back,.60,MINT)]
+        markers.extend((x+dx*z*.40,y,color) for x,y,dx,_,color in runners)
+        markers.extend((x,y,GOLD) for x,y in ((.73,.14),(.76,.38),(.76,.62),(.73,.86),(.94,.5)))
     for j,(x,y,color) in enumerate(markers):
         a,b=xy(x,y)
         r=round((11+6*y)*ease(p,(j%7)*.024,.48))
@@ -94,12 +112,14 @@ def diagram(im,v,p):
         d.ellipse((a-r,b-r+5,a+r,b+r+5),fill='#032632')
         d.ellipse((a-r,b-r,a+r,b+r),fill=color,outline=INK,width=2)
         d.ellipse((a-5,b-6,a-1,b-2),fill=PAPER)
-    if early:
-        # Both teams break into space in opposite directions.
-        for x,y,dx,dy,color in ((.63,.43,.27,-.23,MINT),(.4,.62,-.3,.10,GOLD)):
+    if early or push:
+        if early:
+            runners=[(.63,.43,.27,-.23,MINT),(.4,.62,-.3,.10,GOLD)]
+        for x,y,dx,dy,color in runners:
             reach=min(1,ease(p,.16,.75))
             if reach<.05:continue
-            u,w=xy(x,y)
+            if push and reach<=z*.40+.05:continue
+            u,w=xy(x+(dx*z*.40 if push else 0),y)
             a,b=xy(x+reach*dx,y+reach*dy)
             length=max(1,hypot(a-u,b-w))
             vx=(a-u)/length;vy=(b-w)/length

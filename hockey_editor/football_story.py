@@ -17,6 +17,16 @@ FORM=(WIN,DRAW,LOSS)
 ORD={norm(number(n))+('nchi' if number(n)[-1] in 'ia' else 'inchi'):str(n) for n in range(1,100)}
 ORDINAL=re.compile(r"\b("+'|'.join(map(re.escape,sorted(ORD,key=len,reverse=True)))+r")(?=\s+o'rin)")
 CAUTION=r"\bagar\b|mumkin|ehtimol|kutil|kafolat|degani emas|o'zgartiradi|bo'lsa|qozonsa|\bursa\b|yetarli|kerak"
+# No factual score is implied by the conditional or an attempt to equalise.
+OPENING = r"\b(?:hisobni (?:birinchi bo'lib )?ochsa|birinchi (?:bo'lib )?go'?l(?:ni)? (?:ursa|kiritsa|uradigan bo'lsa))\b"
+FORWARD = r"\b(?:(?:oldinga chiq|hujumga o't)(?:ishi (?:kerak|zarur)|ishga majbur)|oldinga chiqarishga majbur)\b"
+GOAL_CHANCE = r"\bgo'?l bo'lishi (?:mumkin|kerak|shart)\b"
+CAUTION += '|'+OPENING+'|'+FORWARD+'|'+GOAL_CHANCE+r"|\b(?:chiqsa|o'tsa)\b"
+DISPUTED = (r"\?|\b(?:emas|yo'q|lekin|ammo|biroq|aksincha|kerakmas|shartmas|hech|bekor)\b"
+            r"|\b[a-z']+(?:may\w*|magan\w*|masa\w*|madi\w*|maslik\w*|masdi\w*)\b"
+            r"|telegram|tanlo|obuna|layk|havola|koeffi|prognoz|\d+\s*:\s*\d+")
+
+
 TACTICS=[
  (r"qarshi hujum|kontrataka","Qarshi hujum","counter"),
  (r"qanot\w*.{0,26}hujum|flang","Qanotlardan hujum","wing"),
@@ -33,84 +43,96 @@ TACTICS=[
  (r"safar","Safardagi o‘yin",""),(r"standart","Standart vaziyatlar",""),
  (r"to'p\w*.{0,14}farq","To‘plar farqi",""),(r"o'zaro","O‘zaro uchrashuvlar","")]
 
-def clean(text):
-    s=re.sub(r"(?<=\w)\s+'(?=\w)","'",norm(' '.join(text.split())))
-    s=re.sub(r"\bo'rnida\b","o'rinda",s)
-    s=re.sub(r"\bo'o'n\b","o'n",s)
+# Keep the ordered replacements compiled independently of the global re cache.
+# Number words and ordinals must be handled before the numeric pass.
+_WORDS = (
+    (re.compile(r"\bo'rnida\b"),"o'rinda"),
+    (re.compile(r"\bo'o'n\b"),"o'n"),
     # A truncated tens word is ambiguous. Suppress the isolated units digit.
-    s=re.sub(r"\bo'o\s+(?:bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz)(?:ta)?\b","",s)
-    s=re.sub(r"\bgo'(?=urib|urgan)","gol ",s)
-    s=re.sub(r"\b(\d{1,2})\s*[-–]\s*da (?=lig|o'yin|uchrashuv)",r"\1 ta ",s)
-    s=re.sub(r"\b(?:ligga|lig)\b","liga",s)
-    s=re.sub(r"\bo'on\b","o'n",s)
-    s=re.sub(r"\bo'n\s*-?\s*to'?rta{1,2}(?= (?:uchrashuv|o'yin))","o'n to'rtta",s)
-    s=re.sub(r"\bo'n\s*-\s*tortta(?= (?:uchrashuv|o'yin))","o'n to'rtta",s)
-    s=re.sub(r"\bsak(?:zi|iz)ta(?= g'alaba)","sakkizta",s)
-    s=re.sub(r"\bmag'iyot(?= (?:qildi|qayd))","mag'lubiyat",s)
-    s=re.sub(r"\bo'n to (?=g'alaba)","o'n ta ",s)
-    s=re.sub(r"\b(?:bechta|beshta|beshti|beshda|benchti)\b","beshta",s)
-    s=re.sub(r"\b(?:o'tiz|o'rtiz)(?= |ta\b)","o'ttiz",s)
-    s=re.sub(r"\b(o'ttiz|yigirma|qirq|o'n) \1\b",r"\1",s)
-    s=re.sub(r"\bo'(?:on|un)(?=bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz|\s)","o'n ",s)
-    s=re.sub(r"\b(?:biti|bitda)(?= ma.lub)","bitta",s)
-    s=re.sub(r"\b(?:o'n|yigirma|o'ttiz) (?:to'r|to'ri)(?= ach)",lambda m:m[0].split()[0]+" to'rt",s)
-    s=re.sub(r"\b(?:uchashuv|uch oshuv|uchrashi)(?=da|lar|ning|\b)","uchrashuv",s)
-    s=re.sub(r"\b(?:durayma|durayn|duray|durangma)\b","durang",s)
-    s=re.sub(r"\b(?:mavlubiyat|malubiyat|ma'lubiyat)","mag'lubiyat",s)
-    s=re.sub(r"\b(?:otaqazgan|o'tqizgan|o'tkazgan)\b","o'tkazgan",s)
-    s=re.sub(r"\b(?:o'on|o'n)(?=bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz)","o'n ",s)
-    s=re.sub(r"\b(o'n|yigirma|o'ttiz|qirq|bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz)(?=a?ch[kq]|ochko)",r"\1 ",s)
-    s=re.sub(r"\b(?:ach[kq][uoa]\w*|achiq[ou]\w*|achquv\w*)\b","ochko",s)
-    s=re.sub(r"\b(ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz|o'n)da (?=go'?l\b)",r"\1 ta ",s)
-    s=re.sub(r"\bo'(\d+)ach[kq]\w*",r"\1 ochko",s)
-    s=re.sub(r"\bno'l\b","nol",s)
-    s=re.sub(r"\b(ikki|uch|bir|to'rt|besh|nol)(?:yu|uv|u|\s+-?u)\s+-?(bir|ikki|uch|nol)(?=\s+(?:hi|so|sa))",lambda m:digits(m[1])+':'+digits(m[2]),s)
-    s=re.sub(r"\b(ikki|uch|bir|to'rt|besh|nol)\s*-\s*(\d)(?=\s+(?:hi|so|sa))",lambda m:digits(m[1])+':'+m[2],s)
-    s=re.sub(r"\bachqiqo\b","ochko",s)
-    s=re.sub(r"\botis to'r(?= ochko)","o'ttiz to'rt",s)
-    s=re.sub(r"\b(10|20|30|40|50|60|70|80|90) bitta\b",lambda m:str(int(m[1])+1)+" ta",s)
-    s=re.sub(r"\bo'nitortta\b","o'n to'rtta",s)
-    s=re.sub(r"\byetkinchi o'rindi","yettinchi o'rinda",s)
-    s=re.sub(r"\b(olti|yetti)sida (?=go'l)",r"\1 ta ",s)
-    s=re.sub(r"\bgo'l o'otqazgan","gol o'tkazgan",s)
-    s=re.sub(r"\b(\d) -(\d) so[bp]ida",r"\1:\2 hisobida",s)
-    s=ORDINAL.sub(lambda m:ORD[m[1]],s)
-    s=re.sub(r"\b(?:ma'lub|maqlub)(?=iyat)","mag'lub",s)
-    s=re.sub(r"\b(?:durrang|durra|turay|dunoy)\b","durang",s)
-    s=re.sub(r"\b(?:qalaba|g'araba)\b","g'alaba",s)
-    s=re.sub(r"(?<=ta )qali(?= va .*durang.*mag.lubiyat)","g'alaba",s)
-    s=re.sub(r"\byettishta\b","yettita",s)
-    s=re.sub(r"\bo'tiz uchrachku\b","o'ttiz uch ochko",s)
-    s=re.sub(r"\buchrachku\b","ochko",s)
-    s=re.sub(r"\b(?:ach[i]?k[oau]\w*|achqa)\b","ochko",s)
-    s=re.sub(r"\bto'r(?=\s+ochko)","to'rt",s)
-    s=re.sub(r"\bo'tiz(?=\s+to'rt\b)","o'ttiz",s)
-    s=re.sub(r"\bsaqizta\s+go'?l\b","sakkizta gol",s)
-    s=re.sub(r"\bo'tizbitta\s+go'l\b","o'ttiz bir ta gol",s)
-    s=re.sub(r"\bsakkizdi\s+go'l\b","sakkizta gol",s)
-    s=re.sub(r"\bo'qazgan\b","o'tkazgan",s)
-    s=re.sub(r"\b(?:o'tqazmagan|o'tkazmagan|o'tkazilmagan)\b","o'tkazmagan",s)
-    s=re.sub(r"\bbitnayam\s+go'l\b","birorta gol",s)
-    s=re.sub(r"\b(o'n|yigirma|o'ttiz|qirq|ellik|oltmish|yetmish|sakson|to'qson)\s+bitta\b",r"\1 bir ta",s)
-    s=re.sub(r"\bqirqita\b","qirqta",s)
-    s=re.sub(r"\bo'tqaz(?!ma)\w*","o'tkazgan",s)
-    s=re.sub(r"\bg[o‘']+'?l\b","gol",s)
-    s=re.sub(r"\b(ikki|uch|bir|to'rt|besh|nol)\s*[-— ]\s*(ikki|uch|bir|to'rt|besh|nol)(?=\s+hisob)",lambda m:digits(m[1])+':'+digits(m[2]),s)
-    s=re.sub(r"(?<=liga )uchashuv","uchrashuv",s)
-    s=re.sub(r"\b(\d+)\s*-\s*(\d+)(?=\s+hisob)",r"\1:\2",s)
+    (re.compile(r"\bo'o\s+(?:bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz)(?:ta)?\b"),""),
+    (re.compile(r"\bgo'(?=urib|urgan)"),"gol "),
+    (re.compile(r"\b(\d{1,2})\s*[-–]\s*da (?=lig|o'yin|uchrashuv)"),r"\1 ta "),
+    (re.compile(r"\b(?:ligga|lig)\b"),"liga"),
+    (re.compile(r"\bo'on\b"),"o'n"),
+    (re.compile(r"\bo'n\s*-?\s*to'?rta{1,2}(?= (?:uchrashuv|o'yin))"),"o'n to'rtta"),
+    (re.compile(r"\bo'n\s*-\s*tortta(?= (?:uchrashuv|o'yin))"),"o'n to'rtta"),
+    (re.compile(r"\bsak(?:zi|iz)ta(?= g'alaba)"),"sakkizta"),
+    (re.compile(r"\bmag'iyot(?= (?:qildi|qayd))"),"mag'lubiyat"),
+    (re.compile(r"\bo'n to (?=g'alaba)"),"o'n ta "),
+    (re.compile(r"\b(?:bechta|beshta|beshti|beshda|benchti)\b"),"beshta"),
+    (re.compile(r"\b(?:o'tiz|o'rtiz)(?= |ta\b)"),"o'ttiz"),
+    (re.compile(r"\b(o'ttiz|yigirma|qirq|o'n) \1\b"),r"\1"),
+    (re.compile(r"\bo'(?:on|un)(?=bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz|\s)"),"o'n "),
+    (re.compile(r"\b(?:biti|bitda)(?= ma.lub)"),"bitta"),
+    (re.compile(r"\b(?:o'n|yigirma|o'ttiz) (?:to'r|to'ri)(?= ach)"),lambda m:m[0].split()[0]+" to'rt"),
+    (re.compile(r"\b(?:uchashuv|uch oshuv|uchrashi)(?=da|lar|ning|\b)"),"uchrashuv"),
+    (re.compile(r"\b(?:durayma|durayn|duray|durangma)\b"),"durang"),
+    (re.compile(r"\b(?:mavlubiyat|malubiyat|ma'lubiyat)"),"mag'lubiyat"),
+    (re.compile(r"\b(?:otaqazgan|o'tqizgan|o'tkazgan)\b"),"o'tkazgan"),
+    (re.compile(r"\b(?:o'on|o'n)(?=bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz)"),"o'n "),
+    (re.compile(r"\b(o'n|yigirma|o'ttiz|qirq|bir|ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz)(?=a?ch[kq]|ochko)"),r"\1 "),
+    (re.compile(r"\b(?:ach[kq][uoa]\w*|achiq[ou]\w*|achquv\w*)\b"),"ochko"),
+    (re.compile(r"\b(ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz|o'n)da (?=go'?l\b)"),r"\1 ta "),
+    (re.compile(r"\bo'(\d+)ach[kq]\w*"),r"\1 ochko"),
+    (re.compile(r"\bno'l\b"),"nol"),
+    (re.compile(r"\b(ikki|uch|bir|to'rt|besh|nol)(?:yu|uv|u|\s+-?u)\s+-?(bir|ikki|uch|nol)(?=\s+(?:hi|so|sa))"),lambda m:digits(m[1])+':'+digits(m[2])),
+    (re.compile(r"\b(ikki|uch|bir|to'rt|besh|nol)\s*-\s*(\d)(?=\s+(?:hi|so|sa))"),lambda m:digits(m[1])+':'+m[2]),
+    (re.compile(r"\bachqiqo\b"),"ochko"),
+    (re.compile(r"\botis to'r(?= ochko)"),"o'ttiz to'rt"),
+    (re.compile(r"\b(10|20|30|40|50|60|70|80|90) bitta\b"),lambda m:str(int(m[1])+1)+" ta"),
+    (re.compile(r"\bo'nitortta\b"),"o'n to'rtta"),
+    (re.compile(r"\byetkinchi o'rindi"),"yettinchi o'rinda"),
+    (re.compile(r"\b(olti|yetti)sida (?=go'l)"),r"\1 ta "),
+    (re.compile(r"\bgo'l o'otqazgan"),"gol o'tkazgan"),
+    (re.compile(r"\b(\d) -(\d) so[bp]ida"),r"\1:\2 hisobida"),
+    (ORDINAL,lambda m:ORD[m[1]]),
+    (re.compile(r"\b(?:ma'lub|maqlub)(?=iyat)"),"mag'lub"),
+    (re.compile(r"\b(?:durrang|durra|turay|dunoy)\b"),"durang"),
+    (re.compile(r"\b(?:qalaba|g'araba)\b"),"g'alaba"),
+    (re.compile(r"(?<=ta )qali(?= va .*durang.*mag.lubiyat)"),"g'alaba"),
+    (re.compile(r"\byettishta\b"),"yettita"),
+    (re.compile(r"\bo'tiz uchrachku\b"),"o'ttiz uch ochko"),
+    (re.compile(r"\buchrachku\b"),"ochko"),
+    (re.compile(r"\b(?:ach[i]?k[oau]\w*|achqa)\b"),"ochko"),
+    (re.compile(r"\bto'r(?=\s+ochko)"),"to'rt"),
+    (re.compile(r"\bo'tiz(?=\s+to'rt\b)"),"o'ttiz"),
+    (re.compile(r"\bsaqizta\s+go'?l\b"),"sakkizta gol"),
+    (re.compile(r"\bo'tizbitta\s+go'l\b"),"o'ttiz bir ta gol"),
+    (re.compile(r"\bsakkizdi\s+go'l\b"),"sakkizta gol"),
+    (re.compile(r"\bo'qazgan\b"),"o'tkazgan"),
+    (re.compile(r"\b(?:o'tqazmagan|o'tkazmagan|o'tkazilmagan)\b"),"o'tkazmagan"),
+    (re.compile(r"\bbitnayam\s+go'l\b"),"birorta gol"),
+    (re.compile(r"\b(o'n|yigirma|o'ttiz|qirq|ellik|oltmish|yetmish|sakson|to'qson)\s+bitta\b"),r"\1 bir ta"),
+    (re.compile(r"\bqirqita\b"),"qirqta"),
+    (re.compile(r"\bo'tqaz(?!ma)\w*"),"o'tkazgan"),
+    (re.compile(r"\bg[o‘']+'?l\b"),"gol"),
+    (re.compile(r"\b(ikki|uch|bir|to'rt|besh|nol)\s*[-— ]\s*(ikki|uch|bir|to'rt|besh|nol)(?=\s+hisob)"),lambda m:digits(m[1])+':'+digits(m[2])),
+    (re.compile(r"(?<=liga )uchashuv"),"uchrashuv"),
+    (re.compile(r"\b(\d+)\s*-\s*(\d+)(?=\s+hisob)"),r"\1:\2"),
     # Keep the distributive suffix. "Beshtasida" means in five of
     # the games. It does not describe the number of goals.
-    s=re.sub(r"\bbittasida\b","1 tasida",s)
-    s=re.sub(r"\b(ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz|o'n|yigirma|o'ttiz)tasida\b",r"\1 tasida",s)
+    (re.compile(r"\bbittasida\b"),"bir tasida"),
+    (re.compile(r"\b(ikki|uch|to'rt|besh|olti|yetti|sakkiz|to'qqiz|o'n|yigirma|o'ttiz)tasida\b"),r"\1 tasida"),
+)
+_NUMBERS = (
+    (re.compile(r"(\d+) (?:ta )?(?:liga )?(?:o'yin|uchrashuv)\w*"),r"\1 ta uchrashuv"),
+    (re.compile(r"(\d+) (?:ta )?urilgan va (\d+) (?:ta )?o'tkazilgan gol"),r"\1 ta urilgan gol va \2 ta o'tkazilgan gol"),
+    (re.compile(r"(\d+) (?:ta )?gol (urgan|urib),? (?:ammo |lekin |va )(\d+) (?:ta )?o'tkazgan"),r"\1 ta gol \2 va \3 ta gol o'tkazgan"),
+    (re.compile(r'(\d+)\s*[-—.]\s*(?=o.rin|tur\b|daqiqa|ta\b)'),r'\1 '),
+    (re.compile(r"(\d+) (?:ta )?(?:liga |o'zaro )?(?:bahs|match|uchrashuv)\w*"),r"\1 ta uchrashuv"),
+    (re.compile(r'(\d+) (?:ta )?(?:javobsiz|ham) gol'),r'\1 ta gol'),
+    (re.compile(r"o'tkazilgan gol"),"o'tkazib yuborilgan gol"),
+    (re.compile(r"gol(?:ni)? o'tkaz(?:gan|ilgan|di|ib)\w*"),"gol o'tkazib"),
+)
+
+
+def clean(text):
+    s=re.sub(r"(?<=\w)\s+'(?=\w)","'",norm(' '.join(text.split())))
+    for pattern,replacement in _WORDS:
+        s=pattern.sub(replacement,s)
     s=digits(s)
-    s=re.sub(r"(\d+) (?:ta )?(?:liga )?(?:o'yin|uchrashuv)\w*",r"\1 ta uchrashuv",s)
-    s=re.sub(r"(\d+) (?:ta )?urilgan va (\d+) (?:ta )?o'tkazilgan gol",r"\1 ta urilgan gol va \2 ta o'tkazilgan gol",s)
-    s=re.sub(r"(\d+) (?:ta )?gol (urgan|urib),? (?:ammo |lekin |va )(\d+) (?:ta )?o'tkazgan",r"\1 ta gol \2 va \3 ta gol o'tkazgan",s)
-    s=re.sub(r'(\d+)\s*[-—.]\s*(?=o.rin|tur\b|daqiqa|ta\b)',r'\1 ',s)
-    s=re.sub(r"(\d+) (?:ta )?(?:liga |o'zaro )?(?:bahs|match|uchrashuv)\w*",r"\1 ta uchrashuv",s)
-    s=re.sub(r'(\d+) (?:ta )?(?:javobsiz|ham) gol',r'\1 ta gol',s)
-    s=re.sub(r"o'tkazilgan gol","o'tkazib yuborilgan gol",s)
-    s=re.sub(r"gol(?:ni)? o'tkaz(?:gan|ilgan|di|ib)\w*","gol o'tkazib",s)
+    for pattern,replacement in _NUMBERS:
+        s=pattern.sub(replacement,s)
     return s
 
 def facts(text,kind):
@@ -155,10 +177,22 @@ def facts(text,kind):
     if diff:items.append(dict(label='To‘plar farqi',value=('+' if diff[1] in ('+','plus') else '−')+diff[2]))
     return list({(m['label'],m['value']):m for m in items}.values())
 
-def topic(text,kind,ai=''):
+def tactical_topic(s):
+    if re.search(DISPUTED,s):return ''
+    if re.search(OPENING,s):return 'Birinchi gol omili'
+    if re.search(r"\bhisobni tenglashtirish(?:ga|i| uchun)\b",s):return 'Hisobni tenglashtirish'
+    if re.search(FORWARD,s):return 'Hujumga o‘tish'
+    if re.search(r"\bhimoyaviy o'yin\b",s):return 'Himoyaviy o‘yin'
+    if re.search(GOAL_CHANCE,s):return 'Gol ehtimoli'
+    return ''
+
+
+def topic(text,kind,ai='',*,heard=None):
     s=norm(text)
     s=re.sub("nazorata","nazorati",s)
     s=re.sub(r"\bqaniyatlardan|\bqarovatlardan","qanotlardan",s)
+    focus=tactical_topic(s)
+    if focus and (heard is None or tactical_topic(norm(heard))==focus):return focus,''
     for pattern,label in (
         (NO_LOSS,"Mag‘lubiyatsiz seriya"),(NO_WIN,"G‘alabasiz seriya"),
         (r"quruq g.alaba","Quruq g‘alaba"),(r"golsiz durang|go.lsiz durang","Golsiz durang"),
@@ -309,7 +343,7 @@ def collect(block,lines,cards):
         existing=[c for c in result if c.line==i]
         if any(c.asset or c.visual.get('sport')!='football' or c.visual.get('source')!=c.text for c in existing):continue
         kind=classify(line.text)
-        headline,diagram=topic(line.text,kind)
+        headline,diagram=topic(line.text,kind,heard=line.recognized or '')
         topical=bool(diagram or (headline and headline.casefold()!=kind.casefold() and headline!='Safardagi o‘yin'))
         if i not in runs and (existing or not (facts(line.text,kind) or topical) or re.search(r'telegram|prognoz|obuna|soat|\?',norm(line.text))):continue
         if not existing:

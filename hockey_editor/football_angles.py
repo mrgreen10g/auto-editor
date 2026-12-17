@@ -1,6 +1,6 @@
 """Spoken two-team metrics and conditional tactical sequences."""
 import re
-from .football_story import CAUTION,clean,facts,PTS,GF,GA,RANK,WIN,LOSS,DRAW
+from .football_story import CAUTION,clean,facts,PTS,GF,GA,RANK,WIN,LOSS,DRAW,OPENING,FORWARD,DISPUTED
 from .graphics import block_teams
 
 UNIT = {PTS:'OCHKO',GF:'GOL',GA:'O‘TKAZILGAN GOL',RANK:'O‘RIN',WIN:'G‘ALABA',
@@ -94,6 +94,18 @@ def scenario(text):
     s = clean(text)
     if re.search(r"telegram|obuna|tanlov|prognoz|\?|emas|yo'q|ochilmay|bo'lmay|qoldirmay|olmay|ishonmay|qilmay|bo'lmagan|\d+:\d+",s):
         return
+    # A conditional and its consequence must share one spoken sentence.
+    # Never join separate subtitle lines or reinterpret "even if" as a cause.
+    if not re.search(DISPUTED,s) and not re.search(r"\d|sa ham\b",s) and len(text.strip().splitlines())==1:
+        if re.search(OPENING+r"[^.!?;]{1,80}?"+FORWARD,s):
+            return dict(mode='response',first='Birinchi gol',second='Hujumga o‘tish')
+        # Even if the ordinal is missing, a conditional goal and the
+        # subsequent push can stand alone. Do not recover a rank from script.
+        if re.search(r"\bgol(?:ni)? (?:ursa|kiritsa|uradigan bo'lsa)\b[^.!?;]{1,80}?"+FORWARD,s):
+            return dict(mode='response',first='Gol urilsa',second='Hujumga o‘tish')
+        if re.search(r"\b(?:oldinga chiqsa|hujumga o'tsa)\b[^.!?;]{1,70}?"
+                     r"\bbo'sh (?:joy|zona|hudud)(?:lar)? (?:qoladi|ochiladi|paydo bo'ladi)\b",s):
+            return dict(mode='vacancy',first='Hujumga o‘tish',second='Bo‘sh hudud')
     if re.search(r"(?:erta gol|1[- ]?inchi gol\w* erta|birinchi gol\w* erta|gol\w* erta).{0,95}ochil",s):
         return dict(mode='early',first='Erta gol',second='Ochiq o‘yin')
     if re.search(r"bo'sh (?:hudud|zona|joy).{0,105}(?:qarshi hujum|kontrataka)",s):

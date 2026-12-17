@@ -72,10 +72,19 @@ def closest(heard,rows):
         if similarity>score:best=raw;score=similarity
     return best
 
+# Retain every qualifier. "mumkin emas" and "mumkin" have opposite
+# meanings. Conditional endings can occur without a separate "agar".
+QUALIFIERS=re.compile(
+    r"\b(?:agar(?:da)?|emas|yo'q|mumkin|ehtimol|kerak|shart|majbur|zarur|kutiladi|"
+    r"ochsa|ursa|kiritsa|chiqsa|o'tsa|bo'lsa|qozonsa|yutsa|qolsa|tushsa|qilsa|"
+    r"(?:bo'lmay|olma|[a-z']+(?:magan|maydi|olma|madi|masa|maslik|mayotgan|mayapti|maymiz|mayman))[a-z']*)\b")
+
+
 def evidence_focus(text,focus):
     if not isinstance(focus,str) or not 2<=len(focus.split())<=7 or focus not in text:return ''
     if re.search(r"\d|[?!]|telegram|obuna|hisobida|prognoz|tanlov",norm(focus)):return ''
-    if re.search(r"agar|emas|yo'q|mumkin|ehtimol|bo'lmay",norm(text)) and not re.search(r"emas|yo'q|mumkin|ehtimol|bo'lmay",norm(focus)):return ''
+    if not re.search(r"(?<!\w)"+re.escape(focus)+r"(?!\w)",text):return ''
+    if QUALIFIERS.findall(norm(text))!=QUALIFIERS.findall(norm(focus)):return ''
     return focus
 
 def reference_facts(heard,reference,kind,teams):

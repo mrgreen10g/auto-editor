@@ -79,7 +79,8 @@ def decorate(cards,block,lines=None,fixtures=()):
             result.append(c);last_full=c.start;continue
         t=clean(raw);hypothetical=bool(re.search(CAUTION,t))
         summary,clipped=concise(source)
-        headline,diagram=topic(raw,c.title,data.get('focus',''))
+        heard=(lines[c.line].recognized or '') if lines is not None and 0<=c.line<len(lines) else None
+        headline,diagram=topic(raw,c.title,data.get('focus',''),heard=heard)
         owners=matches(teams,raw)
         owner=''
         if len(owners)==1:

@@ -4,6 +4,7 @@ import math
 import re
 from .uzbek import norm
 from .uz_language_data import WORDS,PAIRS,ALIASES
+from .uz_language_cues import CUES,SPELLINGS
 
 _TOKEN = re.compile(r"[a-z]+(?:'[a-z]+)*|\d+|[.!?\n]")
 _CONTENT = set("""ochko ochkolar hisobida durang qarshi bosim hujum hujumga hujumda
@@ -27,7 +28,7 @@ def search_text(text):
     tokens=list(_TOKEN.finditer(s))
     for i in reversed(range(len(tokens))):
         token=tokens[i]
-        candidate=ALIASES.get(token[0])
+        candidate=ALIASES.get(token[0]) or SPELLINGS.get(token[0])
         if not candidate:
             continue
         word,docs=candidate
@@ -42,5 +43,12 @@ def search_text(text):
 def weight(text):
     """For preselection only. Values and team ownership never come from priors."""
     tokens=_TOKEN.findall(search_text(text))
-    return min(2.,sum(affinity(a,b) for a,b in zip(tokens,tokens[1:])
-                      if a in _CONTENT or b in _CONTENT)*4)
+    base=0.
+    support=0
+    for a,b in zip(tokens,tokens[1:]):
+        if a in _CONTENT or b in _CONTENT:
+            base+=affinity(a,b)
+        support=max(support,CUES.get((a,b),0))
+    # One bounded bonus per line. A repeated phrase is not extra evidence.
+    bonus=.6*support/(support+3)
+    return min(2.,base*4+bonus)
