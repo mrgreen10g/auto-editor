@@ -1,5 +1,5 @@
 """Local AI installation, resource configuration and a measured smoke test."""
-import os,queue,threading,time
+import copy,os,queue,threading,time
 import tkinter as tk
 from tkinter import ttk
 from . import local_ai,preferences,ai_config,ui
@@ -50,14 +50,17 @@ def show(app):
             ai_config.save(value);data=preferences.read();data['local_ai_enabled']=active.get();preferences.write(data)
             status.set('Настройки сохранены. '+('Модель установлена.' if local_ai.ready() else 'Установите выбранную модель.'));return True
         except (ValueError,TypeError) as e:status.set('Проверьте настройки: '+str(e));return False
-    def start(kind):
+    def start(kind,snapshot=None):
         if state['busy']:return
         if app.busy:status.set('Дождитесь завершения анализа или рендера.');return
-        if not save():return
+        if snapshot is None and not save():return
         state['busy']=True;cancel.clear();app.set_busy(True)
         def worker():
             try:
-                if kind=='install':local_ai.install(cancel,messages.put)
+                if kind=='advice':
+                    from .football_advice import analyze_snapshot
+                    analyze_snapshot(*snapshot,cancel,messages.put)
+                elif kind=='install':local_ai.install(cancel,messages.put)
                 else:
                     from .ai_benchmark import run
                     run(cancel,messages.put)
@@ -75,6 +78,10 @@ def show(app):
             status.set('Установите модель и включите анализ ИИ.');return
         if not app.project.settings.informative_cards:
             status.set('Включите информационные плашки в настройках выпуска.');return
+        if protected(app.plan):
+            # Do not invalidate the current preview or rebuild a cut project.
+            start('advice',(copy.deepcopy(app.project),app.index,app.cache_path(),copy.deepcopy(app.plan)))
+            return
         close()
         app.start(False,replan=True)
     def report():
@@ -84,10 +91,17 @@ def show(app):
         view.geometry('920x630');view.transient(w)
         text=ScrolledText(view,wrap='word',font=('Segoe UI',11),padx=16,pady=12)
         text.pack(fill='both',expand=True)
-        text.insert('1.0',timeline_text(app.plan,app.project.settings.zoom,app.project))
+        from .football_advice import read_advice
+        advice=read_advice(app.cache_path(),app.project,app.plan)
+        if advice:text.insert('end',advice+'\n\nСохранённый монтаж\n\n')
+        text.insert('end',timeline_text(app.plan,app.project.settings.zoom,app.project))
         text.configure(state='disabled')
     if app.project.profile=='uz_football':
-        ttk.Button(tools,text='Пересобрать план ИИ',command=replan).pack(side='left')
+        from .football_advice import protected
+        trimmed=protected(app.plan)
+        if trimmed:
+            status.set('После ручной обрезки ИИ даст рекомендации без изменения дорожки. Результат доступен через «Посмотреть план ИИ».')
+        ttk.Button(tools,text='Получить рекомендации' if trimmed else 'Пересобрать план ИИ',command=replan).pack(side='left')
         ttk.Button(tools,text='Посмотреть план ИИ',command=report).pack(side='left',padx=6)
     def poll():
         try:

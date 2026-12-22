@@ -130,6 +130,43 @@ class PlannerTests(unittest.TestCase):
             self.assertEqual(row['added'],len(q.cards))
             self.assertIn('Решения ИИ по типам',report(read(stats.path)))
 
+    def test_advice_on_trimmed_plan_is_separate_and_read_only(self):
+        from hockey_editor.football_advice import analyze_snapshot,read_advice,report_path
+        from hockey_editor.timeline import Insert
+        self.plan.edit_baseline={}
+        self.plan.cards.append(Card(1,2,'T','Manual',line=-1))
+        self.plan.inserts=[Insert('clip.mp4',18,22,1,'Manual')]
+        self.plan.lines[4].text='Trimmed'
+        self.plan.video_cuts=[13]
+        before=self.plan.to_dict()
+        (self.root/'ai-editor').mkdir()
+        old=self.root/'ai-editor'/'director.json'
+        old.write_bytes(b'original')
+        with patch.object(editor.local_ai,'enabled',return_value=True), patch.object(editor.local_ai,'Session') as session, \
+                patch.object(editor,'observe',return_value=self.vision),patch.object(editor,'validate_plan') as check:
+            session.return_value.__enter__.return_value=self.ai
+            for _ in range(2):
+                analyze_snapshot(self.p,0,self.root,self.plan,threading.Event(),self.logs.append)
+                self.assertEqual(self.plan.to_dict(),before)
+                self.assertEqual(old.read_bytes(),b'original')
+                self.assertIn('Рекомендации после ручной обрезки',read_advice(self.root,self.p,self.plan),self.logs)
+                self.assertEqual([i['id'] for call in self.ai.calls if 'rows' in call and 'prior' not in call
+                                  for i in call['rows']],[1])
+        row=json.loads(report_path(self.root,self.p,self.plan).read_text(encoding='utf-8'))['stats']
+        self.assertEqual((row['calls'],row['recommendations']),(0,1))
+        self.assertNotIn('added',row)
+        self.plan.cards[0].start+=.25
+        self.assertFalse(read_advice(self.root,self.p,self.plan))
+
+    def test_cut_has_no_free_rows_and_never_opens_model(self):
+        from hockey_editor.football_advice import analyze_snapshot,read_advice
+        self.plan.edit_baseline={}
+        self.plan.cards.append(Card(0,30,'T','Manual',line=-1))
+        with patch.object(editor.local_ai,'enabled',return_value=True),patch.object(editor.local_ai,'Session') as session:
+            analyze_snapshot(self.p,0,self.root,self.plan,threading.Event(),self.logs.append)
+            session.assert_not_called()
+        self.assertFalse(read_advice(self.root,self.p,self.plan))
+
     def test_entire_script_in_parts_and_no_cross_section_reference(self):
         self.block.script='\n'.join(f'{i} '+('uzun ' * 128) for i in range(45))
         other=Block('Other',script='Boshqa jamoa hujum qiladi.',language='uz',sport='football')

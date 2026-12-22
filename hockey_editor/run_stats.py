@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
 from .processing_cache import read_json, write_json
+from . import __version__
 
 _current = ContextVar('editor_run', default=None)
 STAGES = (('goals','Подбор кадров'), ('cards','Поиск таймингов и плашек'),
@@ -111,7 +112,7 @@ class Run:
                 self.stages.pop('preview',None)
         if name=='preview' and 'preview' in self.stages and ('restore' in self.stages or 'replan' in self.stages):
             name='reopen'
-        self.stages[name] = dict(seconds=elapsed,peak=self.peak,**self.fields)
+        self.stages[name] = dict(seconds=elapsed,peak=self.peak,version=__version__,**self.fields)
         # One wall clock per click. Older measurements still describe the other
         # phases of this episode, even across a restart or an evening of review.
         if self.started is not None:
@@ -225,7 +226,11 @@ def breakdown(analysis):
 def report(stages):
     if not stages:
         return 'Пока нет замеров для этого выпуска.'
-    lines = []
+    lines = ['Auto Editor '+__version__]
+    for key,label in (('replan' if 'replan' in stages else 'cards','Анализ'),('render','Рендер')):
+        if key in stages:
+            version=stages[key].get('version')
+            lines.append(label+'   ·   '+(version if isinstance(version,str) and version else 'версия не записана'))
     last = next((s['last_run'] for s in stages.values() if isinstance(s.get('last_run'),dict)),{})
     phases = last.get('phases')
     if not isinstance(phases,list):
@@ -275,6 +280,7 @@ def report(stages):
             if name:lines.append('Режим монтажа   '+name)
         lines.append('Лимит времени ИИ на выпуск   '+duration(analysis.get('budget')))
     for key,total_key,label in (('eligible','lines_total','Подходящих реплик'),
+                                ('selected','eligible','Выбрано для анализа'),
                                 ('decided','selected','Реплик с решением'),
                                 ('sections_seen','sections_total','Разделов с решением')):
         if key in analysis and total_key in analysis:
@@ -288,12 +294,15 @@ def report(stages):
                       ('adjusted','Подогнано под свободное время'),('full','Новых полноэкранных сцен'),
                       ('comparisons','Добавлено сравнений'),('clips','Добавлено перебивок'),
                       ('zooms','Выполнено команд ИИ на наезд' if 'actions' in analysis else 'Перестроено интервалов наезда по старому подсчёту'),
+                      ('unknown_frame','Крупность кадра не определена, реплик'),
                       ('safety_holds','Защита кадра от наезда, реплик'),('shifted','Перестроено интервалов наезда'),
                       ('rejected','Отклонено действий всех типов')):
         if key=='evaluated' and 'decided' in analysis:
             continue
         if key in analysis:
             lines.append(label+'   '+str(analysis[key]))
+    if 'zooms' in analysis and 'actions' not in analysis:
+        lines.append('Старый отчёт. Команды на наезд и причины отказов отдельно не записаны.')
     lines.extend(breakdown(analysis))
     final = stages.get('render',stages.get('restore',analysis))
     if all(n in final for n in ('on_air','scenes','pushes','inserts')):

@@ -95,6 +95,18 @@ def check():
         assert button.winfo_ismapped()
         assert button.winfo_rooty()+button.winfo_height()<=ai_window.winfo_rooty()+ai_window.winfo_height()
     ai_window.tk.call(ai_window.protocol('WM_DELETE_WINDOW'));root.update()
+    previous_ai_plan=app.plan
+    app.plan=Plan(0,5,[[0,5]],[Line('Test',0,4,recognized='Test')],[],[],[],5)
+    ai_window=ai_settings(app);root.update()
+    controls={str(c.cget('text')):c for c in descendants(ai_window) if isinstance(c,ttk.Button)}
+    assert 'Получить рекомендации' in controls and 'Пересобрать план ИИ' not in controls
+    with patch('hockey_editor.football_advice.read_advice',return_value='Test advice'):
+        controls['Посмотреть план ИИ'].invoke();root.update()
+    report=next(child for child in ai_window.winfo_children() if isinstance(child,tk.Toplevel))
+    assert any('Test advice' in c.get('1.0','end') for c in descendants(report) if isinstance(c,tk.Text))
+    report.destroy()
+    ai_window.tk.call(ai_window.protocol('WM_DELETE_WINDOW'));root.update()
+    app.plan=previous_ai_plan
     app.project=saved_project
     def select_profile(profile):
         from hockey_editor.profiles import PROFILES

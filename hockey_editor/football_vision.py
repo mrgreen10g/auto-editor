@@ -30,6 +30,20 @@ def sample_times(project,plan):
                 break
 
 
+def measure_face(cv2,cascade,small,source,deadline):
+    """Retry a miss on the same decoded frame. Return 256x144 coordinates."""
+    if cascade.empty():return None
+    faces=cascade.detectMultiScale(small,1.15,5,minSize=(23,23))
+    if len(faces):return max(faces,key=lambda v:v[2])
+    if time.monotonic()>=deadline or source.shape[1]<384:return None
+    gray=cv2.cvtColor(cv2.resize(source,(512,288),interpolation=cv2.INTER_AREA),cv2.COLOR_BGR2GRAY)
+    faces=cascade.detectMultiScale(cv2.equalizeHist(gray),1.1,6,minSize=(40,40))
+    if len(faces):
+        face=max(faces,key=lambda v:v[2])
+        return tuple(round(int(v)/2) for v in face)
+    return None
+
+
 def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
     import cv2
     import numpy as np
@@ -38,9 +52,10 @@ def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
     if not samples:return {}
     files={path:identity(path) for _,path,*_ in samples}
     key=hashlib.sha256(json.dumps([files,samples,project.settings.mirror_host],sort_keys=True).encode()).hexdigest()
-    target=Path(folder)/("vision-v1-"+key+".json")
+    target=Path(folder)/("vision-v2-"+key+".json")
     cached=read_json(target)
-    if isinstance(cached,dict) and cached and all(k.isdigit() and isinstance(v,dict) for k,v in cached.items()):
+    if (isinstance(cached,dict) and cached and set(cached)=={str(r[0]) for r in samples}
+            and all(isinstance(v,dict) for v in cached.values())):
         return {int(k):v for k,v in cached.items()}
     cascade=cv2.CascadeClassifier(str(Path(cv2.data.haarcascades)/"haarcascade_frontalface_default.xml"))
     observations={}
@@ -58,14 +73,17 @@ def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
                 if not ok:return None
                 raw=np.rot90(raw,-int(rotation)//90)
                 if project.settings.mirror_host:raw=cv2.flip(raw,1)
+                return raw
+            def reduced(raw):
                 return cv2.cvtColor(cv2.resize(raw,(256,144),interpolation=cv2.INTER_AREA),cv2.COLOR_BGR2GRAY)
             if not cap.set(cv2.CAP_PROP_POS_MSEC,ts*1000):continue
-            first=decode()
-            if first is None:continue
-            faces=cascade.detectMultiScale(first,1.15,5,minSize=(23,23)) if not cascade.empty() else []
-            face=max(faces,key=lambda v:v[2],default=None)
+            raw=decode()
+            if raw is None:continue
+            first=reduced(raw)
+            face=measure_face(cv2,cascade,first,raw,deadline)
+            del raw
             framing="unknown"
-            left="clear"
+            left="unknown" if face is None else "clear"
             if face is not None:
                 x,y,w,h=map(int,face)
                 framing="tight" if h>78 or y<6 or x<15 or x+w>241 else "medium"
@@ -74,13 +92,14 @@ def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
             if dt>=.14:
                 for _ in range(max(0,min(18,round(dt*cap.get(cv2.CAP_PROP_FPS)))-1)):cap.grab()
                 last=decode()
-                if last is not None:delta=float(cv2.absdiff(first,last).mean())
+                if last is not None:delta=float(cv2.absdiff(first,reduced(last)).mean())
+                del last
             observations[i]=dict(frame=framing,left=left,
                 movement="cut" if delta>42 else "high" if delta>12 else "low",
                 light="dark" if float(first[:,:98].mean())<92 else "bright")
     finally:
         if cap is not None:cap.release()
-    if observations:
+    if observations and len(observations)==len(samples):
         try:write_json(target,observations)
         except OSError:pass
     return observations

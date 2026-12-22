@@ -102,6 +102,80 @@ class Outcomes(unittest.TestCase):
         self.assertEqual((m['proposed'],m['added']),(1,1))
         self.assertIn(c,q.cards)
 
+    def test_shared_subject_only_allows_a_grounded_neutral_title(self):
+        texts=["Atlas 15 ochko va Meridian 20 ochko bilan jadvalda.",
+               "Atlas va Meridian oxirgi o‘zaro uchrashuvda durang o‘ynadi.",
+               "Uyda va safarda durang qayd etildi.",
+               "Atlas va Meridian 7 ta gol urdi.",
+               "Agar Atlas va Meridian o‘zaro uchrashuvda durang o‘ynasa.",
+               "Uyda va safarda durang emas.",
+               "Atlas va Meridian o‘zaro uchrashuvda 1:1 hisobida durang o‘ynadi."]
+        p,t=sample(texts,seconds=15)
+        q,m=run(p,t,['side']*len(texts))
+        self.assertEqual([c.text for c in q.cards],['Turnir jadvalidagi o‘rin','O‘zaro uchrashuvlar','Uy va safar natijalari'])
+        self.assertEqual(m['neutral'],3)
+        for c in q.cards:
+            self.assertEqual(c.visual['headline'],c.text)
+            self.assertEqual(c.visual['source'],c.text)
+            self.assertFalse(c.visual['metrics'] or c.visual['subject'])
+            self.assertFalse(any(c.visual.get(k) for k in ('results','recent','details','teams','series')))
+            self.assertGreater(frame(c).height,50)
+        self.assertFalse(run(p,t,['full','full'])[0].cards)
+
+    def test_versions_and_selection_are_not_inferred_for_old_reports(self):
+        from hockey_editor import __version__
+        stats=run_stats.Run(None)
+        stats.stages['cards']=dict(seconds=22,eligible=36,selected=14,decided=14,zooms=25)
+        stats.save('render',6)
+        report=run_stats.report(stats.stages)
+        self.assertIn('Анализ   ·   версия не записана',report)
+        self.assertIn('Рендер   ·   '+__version__,report)
+        self.assertIn('Выбрано для анализа   14 из 36',report)
+        self.assertIn('Старый отчёт',report)
+        self.assertNotIn('Выполнено команд ИИ',report)
+
+    def test_extended_plan_sees_layout_without_an_example_favouring_side(self):
+        from collections import Counter
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from hockey_editor.football_planner import outline,select
+        p,t=sample([f'Jamoa {n} ta gol urdi.' for n in range(12)])
+        c=Card(0,4,'T','Label',line=0,review_id='known',
+               visual=dict(design=VERSION,source='Label',layout='full',scene='fact'))
+        t.cards.append(c)
+        t.edit_baseline['cards']=[asdict(c)]
+        for factor,layout in [(1,'editable'),(2,'full')]:
+            parts=sections(p,t,0)
+            opts,_=inputs(p,t,parts)
+            config=dict(context=4096,tasks=40,coverage=factor,seconds=480)
+            shortlist(parts,t,opts,config)
+            parts[0]['picks'].add(0)
+            reader=SimpleNamespace(config=config,fast=True,stats=Counter(),log=Mock(),request=Mock(return_value=[]))
+            rows,_=select(reader,parts,outline(reader,parts),t,{},opts)
+            self.assertEqual(rows[0]['card'],layout)
+            prompt=reader.request.call_args.args[1]
+            self.assertEqual('"show":"side"' in prompt,factor==1)
+            self.assertIn('focus',prompt.lower())
+
+    def test_old_suggestions_are_rechecked_against_moved_inserts_and_trimmed_words(self):
+        from hockey_editor.football_advice import previous_topics
+        p,t=sample(['Uyda va safarda durang qayd etildi.','Oxirgi o‘zaro o‘yinda durang qayd etildi.'])
+        t.sections=[dict(block_id=p.blocks[0].uid,line_start=0,line_count=2,start=0,end=12)]
+        t.edit_baseline={}
+        for line in t.lines:line.direction=dict(requested='side',role='analysis',reference='')
+        t.lines[1].text='Qayta'
+        t.inserts=[Insert('clip.mp4',0,2,0,'game')]
+        before=copy.deepcopy(t)
+        advice=previous_topics(p,t)
+        self.assertIn('00:02.00 – 00:05.40   Uy va safar natijalari',advice)
+        self.assertNotIn('O‘zaro',advice)
+        self.assertEqual(t,before)
+        t.inserts[0].end=5
+        self.assertFalse(previous_topics(p,t))
+        t.inserts.clear()
+        t.lines[0].direction['added']=True
+        self.assertFalse(previous_topics(p,t))
+
     def test_only_direct_placements_count_even_when_entire_rhythm_shifts(self):
         p,t=sample(['Bugun yaxshi o‘yin.']*15)
         q,m=run(p,t,['side']*15,{1:dict(frame='tight',left='clear')})

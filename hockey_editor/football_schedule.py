@@ -50,7 +50,7 @@ def footage(project,plan,part):
     return result
 
 
-def inputs(project,plan,parts):
+def inputs(project,plan,parts,*,advisory=False):
     from .football_angles import duel
     from .football_outcomes import cards_by_line
     by_line=cards_by_line(plan)
@@ -61,7 +61,7 @@ def inputs(project,plan,parts):
     cuts={i['label'] for i in plan.edit_baseline['inserts']}-{c.label for c in plan.inserts}
     rows={};clips={}
     for part in parts:
-        clips.update(footage(project,plan,part))
+        if not advisory:clips.update(footage(project,plan,part))
         for index,i in enumerate(part['ids']):
             line=plan.lines[i]
             cards=by_line.get(i,[])
@@ -77,7 +77,7 @@ def inputs(project,plan,parts):
                     or any(v.get(k) for k in ('feature','results','recent'))
                     or v.get('scene')=='comparison' and not merge):
                     keep=True
-            if (len(cards)>1 and not merge) or intersects(line.start,line.end,plan.inserts):keep=True
+            if (len(cards)>1 and not merge) or (not advisory and intersects(line.start,line.end,plan.inserts)):keep=True
             if not cards and any(c.line!=i and c.start<=line.start and c.end>=line.end for c in plan.cards):keep=True
             rows[i]=dict(locked=keep,footage=i in clips and not keep,duel=bool(paired and not keep),paired=merge,
                          card=description(cards[0]) if cards else 'gap')
@@ -119,6 +119,12 @@ def spoken_topic(text):
     """A neutral heading may name a subject, never a statistic or outcome."""
     from .football_story import CAUTION,DISPUTED
     if re.search(CAUTION+'|'+DISPUTED+r"|tanlo|kutil|stavka|izoh|youtube|(?:1x|x2)\b",text):return ''
+    if (re.search(r"\bo'zaro\b",text) and re.search(r"\b(?:uchrashuv|o'yin)\w*",text)
+            and re.search(r"\b(?:so'nggi|oxirgi|durang|g'alaba|mag'lubiyat|hisobida)\w*",text)):
+        return 'O‘zaro uchrashuvlar'
+    if (re.search(r"\buyda\w*\b",text) and re.search(r"\bsafarda\w*\b",text)
+            and re.search(r"\b(?:durang|g'alaba|mag'lubiyat|natija)\w*",text)):
+        return 'Uy va safar natijalari'
     if re.search(r"\bochko\w*\b",text):
         if re.search(r"\bo'rin\w*\b|\bjadval\w*\b",text):return 'Turnir jadvalidagi o‘rin'
         if re.search(r"\bliga\w*\b|\bchempionat\w*\b",text):return 'Chempionat ochkolari'
@@ -146,11 +152,14 @@ def addition(plan,part,i,action,focus,reference):
         block=copy.copy(block);block.title='';block.script=''
     teams=[t for t in block_teams(block.title) if t]
     title=classify(heard) or 'TAHLIL'
-    if len({m[2] for m in matches(teams,heard)})>1:return reject('subject')
+    shared=len({m[2] for m in matches(teams,heard)})>1
     data=visual(heard,title)
     _,diagram=topic(heard,title,focus)
     has_figures=bool(facts(heard,title)) and not re.search(CAUTION,said)
     backup=spoken_topic(said) if not focus and not diagram and action=='side' else ''
+    # A shared subject allows only a neutral theme. Never assign a number to a team here.
+    if shared and backup not in ('O‘zaro uchrashuvlar','Turnir jadvalidagi o‘rin'):
+        return reject('subject')
     if not (has_figures or diagram or focus or backup):return reject('speech')
     if not focus and not has_figures and re.search(CAUTION,said):return reject('speech')
     start=frame(max(part['start'],line.start if has_figures or not focus else cue(line,focus)))
@@ -159,21 +168,23 @@ def addition(plan,part,i,action,focus,reference):
     slot=free_slot(plan,start,limit,length)
     if not slot:return reject('space')
     a,z=slot
-    data.update(speech=heard,focus=focus,direction=action)
-    result=decorate([Card(a,z,title,data['source'],line=i,visual=data)],block)
-    if len(result)!=1:return reject('numbers')
-    c=result[0];v=c.visual
-    v.update(layout='side',side='left')
-    if v['scene']=='spotlight':v['scene']='fact'
-    neutral=False
-    if not (v.get('metrics') or v.get('diagram') or v.get('series') or focus):
+    neutral=shared
+    if not shared:
+        data.update(speech=heard,focus=focus,direction=action)
+        result=decorate([Card(a,z,title,data['source'],line=i,visual=data)],block)
+        if len(result)!=1:return reject('numbers')
+        c=result[0];v=c.visual
+        v.update(layout='side',side='left')
+        if v['scene']=='spotlight':v['scene']='fact'
+        neutral=not (v.get('metrics') or v.get('diagram') or v.get('series') or focus)
+    if neutral:
         if not backup:return reject('numbers' if has_figures else 'speech')
-        # No suppressed number, team, generated quote or rank can leak into the graphic.
-        neutral=True
-        v.update(scene='fact',kind='O‘YIN TAHLILI',subject='',headline=backup,period='',
-                 metrics=[],series=None,formation=[],diagram='',summary='',comparable=False)
-        c.end=frame(min(z,a+3.4))
-        c.review_reason=line.review_reason
+        from .football_motion import VERSION
+        # Build a fresh card so even legacy views and editing fields use only the heading.
+        v=dict(design=VERSION,source=backup,layout='side',side='left',scene='fact',
+               kind='O‘YIN TAHLILI',subject='',headline=backup,period='',metrics=[],
+               series=None,formation=[],diagram='',summary='',comparable=False,direction=action)
+        c=Card(a,frame(min(z,a+3.4)),'TAHLIL',backup,line=i,visual=v)
     if not v.get('metrics') and not v.get('diagram') and focus:v['headline']=focus
     if not neutral and reference and reference_facts(heard,reference,title,teams):
         c.review_reason='В сценарии есть дополнительные показатели. Сверьте с записью.'

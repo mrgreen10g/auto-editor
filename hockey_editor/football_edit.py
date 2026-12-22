@@ -4,7 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
-from . import local_ai,run_stats
+from . import local_ai,run_stats,__version__
 from .football_outcomes import impact,STATUS,REASONS,prepared
 from .football_budget import BudgetSession,shortlist,cast
 from .editing import validate_plan
@@ -72,27 +72,37 @@ def direct(engine,plan):
     log=engine.log;cancel=engine.cancel
     run_stats.note(ai_status='нет подходящих реплик',calls=0,cached=0)
     reader=session=None
-    if not all(key in plan.edit_baseline for key in ('cards','inserts')):
-        log('ИИ · После ручных вырезок нет исходной разметки для сравнения. Дорожка оставлена без изменений.')
-        return plan
+    from .football_advice import protected,protect_intervals,save_advice
+    original=plan
+    advisory=protected(plan)
+    if advisory:
+        if not getattr(engine,'advice_only',False):
+            log('ИИ · Нет исходной разметки для сравнения. Дорожка оставлена без изменений.')
+            run_stats.note(ai_status='нет исходной разметки для сравнения')
+            return plan
+        log('ИИ · После обрезки подготовлю только рекомендации. Дорожка останется без изменений.')
+        run_stats.note(advisory=True)
+        plan=copy.deepcopy(original)
+        plan.edit_baseline={'cards':[],'inserts':[]}
     try:
         if cancel.is_set():raise Cancelled()
         folder=Path(engine.cache)/'ai-editor'
         parts=sections(project,plan,engine.index)
         if not parts or not any(l.recognized.strip() for l in plan.lines):
             log('ИИ · Нет распознанной речи для планирования.')
-            return plan
+            return original
         log('ИИ · Читаю сценарий выпуска и проверяю кадры ведущего.')
         with BudgetSession(cancel,log,lines=len(plan.lines)) as session:
             reader=Reader(session,folder,session.config,cancel,log)
             run_stats.note(model=session.config['model'],context=session.config['context'],budget=session.config['seconds'],
                            football_mode=session.config.get('football_mode','fast'))
-            options,clips=inputs(project,plan,parts)
+            options,clips=inputs(project,plan,parts,advisory=advisory)
+            if advisory:protect_intervals(plan,options)
             selected=shortlist(parts,plan,options,session.config)
             reader.fast=any(part.get('fast') for part in parts)
             if not selected:
                 log('ИИ · Нет свободных реплик для разметки. Модель не запускалась.')
-                return plan
+                return original
             run_stats.note(ai_status='нет проверяемых решений')
             if reader.fast:
                 overview=outline(reader,parts)
@@ -110,11 +120,11 @@ def direct(engine,plan):
             rows,choices=select(reader,parts,overview,plan,vision,options)
             if not choices:
                 log('ИИ · Нет проверяемых решений. Сохранена базовая дорожка.')
-                return plan
+                return original
             reader.check()
             log('ИИ · Собираю план графики, перебивок и наездов.')
             source=copy.deepcopy(plan)
-            match_predictions(reader,source,parts,choices)
+            if not advisory:match_predictions(reader,source,parts,choices)
             if source.cards!=plan.cards:options,clips=inputs(project,source,parts)
             first,_=schedule(project,source,parts,options,clips,choices,{},vision)
             draft=summary(first,project.settings.zoom)
@@ -124,12 +134,13 @@ def direct(engine,plan):
             reader.check()
             # The batch audit already covers the relevant rows. Never start a
             # second queue of per-card model calls in the production pass.
-            if not reader.fast and reader.check() and result.review_items:
+            if not advisory and not reader.fast and reader.check() and result.review_items:
                 subset=copy.copy(result)
                 subset.review_items=[t for t in result.review_items if t['status']=='pending'][:1]
                 local_ai.annotate(subset,engine.cache,cancel,log,session=session,deadline=reader.expires)
             reader.check()
-        if touched:
+        run_stats.note(unknown_frame=sum(vision.get(i,{}).get('frame','unknown')=='unknown' for i in choices))
+        if touched and not advisory:
             from .football_tracking import track
             partial=copy.copy(result);partial.cards=list(touched.values())
             track(partial,project,cancel,log)
@@ -143,6 +154,11 @@ def direct(engine,plan):
         counts=dict(reader.stats)
         partial=bool(counts.get('skipped') or counts.get('failed') or len(choices)<len(rows))
         status='частичный анализ' if partial else ('ответы из кеша' if not session.calls else 'анализ завершён')
+        if advisory:
+            count=save_advice(engine.cache,project,original,result,choices)
+            run_stats.note(ai_status=status,recommendations=count)
+            log(f'ИИ · Рекомендаций после обрезки — {count}. Откройте «Посмотреть план ИИ».')
+            return original
         run_stats.note(ai_status=status,**measured)
         log(f'ИИ · Разобрано реплик {len(choices)} из {len(rows)}, сопоставлено со сценарием {links}. '
             f'Новых плашек {added}, новых перебивок {len(result.inserts)-len(plan.inserts)}. '
@@ -151,7 +167,7 @@ def direct(engine,plan):
             log('ИИ · Анализ частичный. Остальные фрагменты сохранили базовую разметку. '
                 'Повторный запуск использует готовые ответы из кеша.')
         try:
-            write_json(folder/'director.json',dict(stats=counts,impact=measured,frames=len(vision),overview=overview,
+            write_json(folder/'director.json',dict(version=__version__,mode=session.config.get('football_mode','fast'),stats=counts,impact=measured,frames=len(vision),overview=overview,
                         decisions=choices,review=corrections,draft=draft,final=final,
                         outcomes={i:{k:v for k,v in result.lines[i].direction.items()
                                      if k in ('action','outcome','reason','adjusted','neutral','safety_hold','focus_issue')}
@@ -163,7 +179,7 @@ def direct(engine,plan):
         if cancel.is_set():raise Cancelled() from exc
         run_stats.note(ai_status='сохранена базовая дорожка')
         log('ИИ · План оставлен без изменений. '+str(exc)[:192])
-        return plan
+        return original
     finally:
         if reader is not None:
             coverage=('lines_total','eligible','selected','decided','missed','sections_total','sections_seen')
