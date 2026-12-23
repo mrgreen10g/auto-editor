@@ -55,13 +55,14 @@ def read_advice(cache,project,plan):
     return previous_topics(project,plan)
 
 
-def previous_topics(project,plan):
+def topic_candidates(project,plan):
     # Recheck only old requests for a side card, in the *current* timebase.
     # Do not recreate an editable baseline or return a raw model quotation.
     import copy
     from .football_planner import sections
     from .football_schedule import inputs,addition,disagreement
-    if not plan.sections or project.profile!='uz_football' or not project.settings.informative_cards:return ''
+    if (not protected(plan) or not plan.sections or project.profile!='uz_football'
+            or not project.settings.informative_cards):return []
     scratch=copy.deepcopy(plan)
     scratch.edit_baseline={'cards':[],'inserts':[]}
     parts=sections(project,scratch,0)
@@ -79,13 +80,38 @@ def previous_topics(project,plan):
             line.direction={}
             c=addition(scratch,part,i,'side','','')
             if not c:continue
-            if not line.direction.get('neutral'):
+            if not line.direction.get('neutral') or c.review_reason:
                 scratch.cards.remove(c)
                 continue
-            rows.append(format_time(c.start)+' – '+format_time(c.end)+'   '+c.visual['headline'])
+            rows.append(c)
+    return rows
+
+
+def topic_label(card):
+    return format_time(card.start)+' – '+format_time(card.end)+'   '+card.visual['headline']
+
+
+def previous_topics(project,plan):
+    rows=[topic_label(c) for c in topic_candidates(project,plan)]
     if not rows:return ''
     return ('Темы по сохранённым решениям ИИ · без нового запроса\n'
             'Проверьте свободное место слева. Дорожка не изменена.\n\n'+'\n'.join(rows))
+
+
+def with_topics(project,plan,selected):
+    """Explicit opt-in. Rebuild safe cards on the current timebase, never from report text."""
+    import copy
+    available={c.review_id:c for c in topic_candidates(project,plan)}
+    keys={c.review_id for c in selected}
+    if not keys or len(keys)!=len(selected) or any(available.get(c.review_id)!=c for c in selected):
+        raise ValueError('Предложения изменились. Откройте список заново.')
+    result=copy.deepcopy(plan)
+    for key in keys:
+        c=available[key]
+        c.visual['approved_topic']=True
+        result.cards.append(c)
+    result.cards.sort(key=lambda c:c.start)
+    return result
 
 
 def protect_intervals(plan,options):

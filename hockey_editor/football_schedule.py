@@ -122,6 +122,14 @@ def spoken_topic(text):
     if (re.search(r"\bo'zaro\b",text) and re.search(r"\b(?:uchrashuv|o'yin)\w*",text)
             and re.search(r"\b(?:so'nggi|oxirgi|durang|g'alaba|mag'lubiyat|hisobida)\w*",text)):
         return 'O‘zaro uchrashuvlar'
+    if (re.search(r"\b(?:so'nggi|oxirgi)\s+(?:\d+\s*(?:ta\s+)?)?(?:uchrashuv|o'yin)\w*",text)
+            and re.search(r"\b(?:durang|g'alaba|mag'lubiyat|natija|yutqaz)\w*",text)):
+        # No claim that these were head-to-head matches or who won.
+        return 'So‘nggi uchrashuvlar'
+    if (re.search(r"\bhimoya\w*\b",text) and re.search(r"\bxato(?:lar|si|ni|ga|dan|sida|lari)?\b",text)):
+        return 'Himoyadagi xatolar'
+    if (re.search(r"\bgol\s+ur\w*",text) and re.search(r"\bgol\s+o'tkaz\w*",text)):
+        return 'Urilgan va o‘tkazilgan gollar'
     if (re.search(r"\buyda\w*\b",text) and re.search(r"\bsafarda\w*\b",text)
             and re.search(r"\b(?:durang|g'alaba|mag'lubiyat|natija)\w*",text)):
         return 'Uy va safar natijalari'
@@ -156,12 +164,13 @@ def addition(plan,part,i,action,focus,reference):
     data=visual(heard,title)
     _,diagram=topic(heard,title,focus)
     has_figures=bool(facts(heard,title)) and not re.search(CAUTION,said)
-    backup=spoken_topic(said) if not focus and not diagram and action=='side' else ''
+    backup=spoken_topic(said) if (shared or not focus) and not diagram and action=='side' else ''
     # A shared subject allows only a neutral theme. Never assign a number to a team here.
-    if shared and backup not in ('O‘zaro uchrashuvlar','Turnir jadvalidagi o‘rin'):
+    if shared and backup not in ('O‘zaro uchrashuvlar','Turnir jadvalidagi o‘rin','So‘nggi uchrashuvlar'):
         return reject('subject')
     if not (has_figures or diagram or focus or backup):return reject('speech')
     if not focus and not has_figures and re.search(CAUTION,said):return reject('speech')
+    if shared:focus=''
     start=frame(max(part['start'],line.start if has_figures or not focus else cue(line,focus)))
     limit=frame(min(part['end'],line.end))
     length=6.4 if action=='full' else 4.7
@@ -215,6 +224,50 @@ def styling(plan,c,action,focus,observation):
             v.update(layout='full')
         elif focus:
             v.update(layout='full',scene='spotlight',headline=focus,focus=focus)
+
+
+def shot_options(project,plan,parts,options,vision):
+    """Filter impossible first cuts, without choosing one or editing the plan.
+
+    The numeric pass accepts no free-form quotes. For those rows rehearse the
+    same card placement and styling used at commit time, on isolated copies.
+    """
+    from .football_story import clean
+    result=dict(options)
+    can_insert=project.settings.insert_frequency!='low' or len(plan.inserts)<10
+    for part in parts:
+        for i in part['picks']:
+            row=options[i]
+            if row['locked'] or row.get('paired'):continue
+            line=plan.lines[i]
+            obs=vision.get(i,{})
+            actions=[]
+            gap=row['card']=='gap'
+            numeric=bool(re.search(r'\d',clean(line.recognized)))
+            if row.get('duel'):actions.append('compare')
+            if not gap or free_slot(plan,line.start,line.end,4.7):
+                for action in ('side','full'):
+                    if action=='side' and obs.get('left')=='occupied':continue
+                    if gap and numeric:
+                        trial=copy.copy(plan)
+                        trial.cards=list(plan.cards)
+                        trial.lines=list(plan.lines)
+                        trial.lines[i]=copy.copy(line)
+                        trial.lines[i].direction={}
+                        c=addition(trial,part,i,action,'','')
+                        if c is None:continue
+                        if action=='full':
+                            styling(trial,c,action,'',obs)
+                            if not fullscreen(c):continue
+                    actions.append(action)
+            if (project.settings.zoom and obs.get('frame')=='medium'
+                    and obs.get('movement') not in ('high','cut')
+                    and min(part['end'],line.end+.6)-line.start>=3):
+                actions.append('push')
+            clip=gap and row['footage'] and can_insert
+            if clip:actions.append('cutaway')
+            result[i]=dict(row,footage=clip,available=actions+['hold','none'])
+    return result
 
 
 def flag(plan,part,line,card,reference):

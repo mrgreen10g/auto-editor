@@ -240,3 +240,30 @@ class BatchTests(unittest.TestCase):
                 raise Cancelled()
         with tempfile.TemporaryDirectory() as root,self.assertRaises(Cancelled):
             self.extended_pass(root,Stopped())
+
+    def test_compact_wire_preserves_refs_roles_and_speech(self):
+        from hockey_editor.football_planner import compact_context,response_format
+        from copy import deepcopy
+        rows=[dict(id=i,refs=[[0,'Reference'],[i+1,'Other']],shot='medium low clear bright',
+                   speech=s,footage=bool(i),duel=False,locked=False,card='gap')
+              for i,s in enumerate(['Jamoa 9 ta gol urdi.','Qanotda joy bor.'])]
+        data=dict(rows=rows,section='Match',before='',main=[])
+        old=deepcopy(data)
+        body=compact_context(data)
+        self.assertEqual(data,old)
+        self.assertEqual(body['shot'],rows[0]['shot'])
+        self.assertNotIn('shot',body['rows'][0])
+        self.assertEqual(body['rows'][0]['id'],0)
+        self.assertEqual(body['rows'][1]['refs'],[0,2])
+        self.assertTrue(body['rows'][1]['footage'])
+        self.assertEqual(body['ref_text'],{0:'Reference',1:'Other',2:'Other'})
+        spec=response_format('plan',data,contextual=True)['schema']['properties']['items']['properties']
+        self.assertEqual(spec['0']['properties']['focus']['enum'],[''])
+        self.assertEqual(spec['1']['properties']['ref']['enum'],[0,2,-1])
+        self.assertEqual(spec['1']['properties']['focus']['type'],'string')
+        self.assertNotIn('cutaway',spec['0']['properties']['show']['enum'])
+        self.assertIn('cutaway',spec['1']['properties']['show']['enum'])
+        rows[1]['shot']='tight'
+        self.assertNotIn('shot',compact_context(data))
+        multi=dict(sections={0:{},1:{}},rows=rows)
+        self.assertEqual(compact_context(multi),multi)

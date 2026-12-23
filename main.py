@@ -41,6 +41,10 @@ def self_test(report):
     from hockey_editor.alignment import synthesize,features,subsequence_dtw,normalized
     import numpy as np
     from PIL import Image
+    import cv2
+    from hockey_editor.football_faces import load_cascade,load_yunet,neural_face
+    assert not load_cascade(cv2).empty()
+    assert neural_face(cv2,load_yunet(cv2),np.zeros((288,512,3),np.uint8)) is None
     with tempfile.TemporaryDirectory(prefix='hockey-check-') as d:
         d=Path(d);voice=d/'voice.wav'
         synthesize(['Проверка сборки. Гол и точный пас.'],voice,threading.Event())

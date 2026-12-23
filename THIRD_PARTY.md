@@ -47,3 +47,9 @@ Dependency license files are copied into the Windows bundle's licenses directory
 ## Added in 0.3
 
 OpenCV's packaged Haar cascade data is included for local presenter orientation checks. The original notices embedded in the cascade XML files remain intact. Team logos are supplied by the user; the application fits and resizes them without generating brand details.
+
+## Auto Editor 0.12.0a23
+
+YuNet face detection (MIT), from https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet.
+The original face_detection_yunet_2023mar.onnx model and LICENSE are in hockey_editor/face_data.
+The model detects face positions locally for shot framing. It does not identify presenters.

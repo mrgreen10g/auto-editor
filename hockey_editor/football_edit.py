@@ -117,7 +117,11 @@ def direct(engine,plan):
                 except Exception as exc:
                     log('ИИ · Нет данных о крупности кадра. '+str(exc)[:108])
                     vision={}
-            rows,choices=select(reader,parts,overview,plan,vision,options)
+            offered=options
+            if reader.fast and session.config.get('coverage',1)>1:
+                from .football_schedule import shot_options
+                offered=shot_options(project,plan,parts,options,vision)
+            rows,choices=select(reader,parts,overview,plan,vision,offered)
             if not choices:
                 log('ИИ · Нет проверяемых решений. Сохранена базовая дорожка.')
                 return original
@@ -139,7 +143,13 @@ def direct(engine,plan):
                 subset.review_items=[t for t in result.review_items if t['status']=='pending'][:1]
                 local_ai.annotate(subset,engine.cache,cancel,log,session=session,deadline=reader.expires)
             reader.check()
-        run_stats.note(unknown_frame=sum(vision.get(i,{}).get('frame','unknown')=='unknown' for i in choices))
+        unseen=sum(i not in vision for i in choices)
+        undetected=sum(i in vision and vision[i].get('frame','unknown')=='unknown' for i in choices)
+        backup=sum(vision.get(i,{}).get('detector')=='yunet' for i in choices)
+        run_stats.note(unknown_frame=unseen+undetected)
+        if unseen:run_stats.note(frame_unread=unseen)
+        if undetected:run_stats.note(face_missing=undetected)
+        if backup:run_stats.note(yunet=backup)
         if touched and not advisory:
             from .football_tracking import track
             partial=copy.copy(result);partial.cards=list(touched.values())
@@ -212,6 +222,7 @@ def timeline_text(plan,zoom,project=None):
         for c in plan.cards:
             if not (c.start<line.end and line.start<c.end):continue
             kind='Полный экран' if fullscreen(c) else 'Плашка'
+            if c.visual.get('approved_topic'):kind='Тема выбрана вручную'
             names.append(kind+' · '+(c.visual.get('headline') or c.title))
         if intersects(line.start,line.end,plan.inserts):names.append('Игровая вставка')
         if any(line.start<end and start<line.end for start,_,_,end in windows):names.append('Наезд')

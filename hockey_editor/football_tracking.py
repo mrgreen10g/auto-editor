@@ -14,7 +14,8 @@ def track(plan,project,cancel,log):
     captures={};reads={};hits=set()
     try:
         import cv2
-        cascade=cv2.CascadeClassifier(str(Path(cv2.data.haarcascades)/'haarcascade_frontalface_default.xml'))
+        from .football_faces import load_cascade
+        cascade=load_cascade(cv2)
         spans=[];cursor=0
         for row in media_rows(project,plan):
             end=cursor+row['end']-row['start']

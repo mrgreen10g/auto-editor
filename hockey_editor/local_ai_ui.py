@@ -100,7 +100,7 @@ def show(app):
         from .football_advice import protected
         trimmed=protected(app.plan)
         if trimmed:
-            status.set('После ручной обрезки ИИ даст рекомендации без изменения дорожки. Результат доступен через «Посмотреть план ИИ».')
+            status.set('После обрезки ИИ даёт рекомендации. Темы по прошлым решениям можно добавить вручную в монтажной дорожке через «Плашки ИИ».')
         ttk.Button(tools,text='Получить рекомендации' if trimmed else 'Пересобрать план ИИ',command=replan).pack(side='left')
         ttk.Button(tools,text='Посмотреть план ИИ',command=report).pack(side='left',padx=6)
     def poll():

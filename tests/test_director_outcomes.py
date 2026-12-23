@@ -235,3 +235,86 @@ class Outcomes(unittest.TestCase):
         for factor,expected in [(1,7),(2,15),(3,15)]:
             picks=shortlist(parts,t,opts,dict(context=4096,tasks=40,coverage=factor))
             self.assertEqual(len(picks),expected)
+
+
+class SavedTopics(unittest.TestCase):
+    def test_feasible_shots_only_without_editing_the_original_timeline(self):
+        from hockey_editor.football_planner import response_format
+        from hockey_editor.football_schedule import shot_options
+        p,t=sample(['Jamoa 9 ta gol urdi.', 'Bugun soat 12:45 da boshlanadi.',
+                    'Atlas va Meridian oxirgi 4 ta uchrashuvda g‘alaba qayd etdi.',
+                    'Himoyada xatolar bor.', 'Qo‘lda tahrirlangan.'])
+        p.settings.insert_frequency='low'
+        p.settings.zoom=True
+        p.blocks[0].card_overrides['4']={}
+        parts=sections(p,t,0)
+        opts,_=inputs(p,t,parts)
+        parts[0]['picks']=set(opts)
+        opts[1]['footage']=True
+        t.inserts=[Insert('game',40+5*i,43+5*i,0,'game') for i in range(10)]
+        frames={i:dict(frame='medium',movement='low',left='clear') for i in opts}
+        frames[3]=dict(frame='unknown',left='occupied')
+        before=copy.deepcopy((t,opts))
+        got=shot_options(p,t,parts,opts,frames)
+        self.assertIn('side',got[0]['available'])
+        self.assertIn('push',got[0]['available'])
+        self.assertTrue({'side','full','cutaway'}.isdisjoint(got[1]['available']))
+        self.assertIn('side',got[2]['available'])
+        self.assertNotIn('full',got[2]['available'])
+        self.assertTrue({'side','push'}.isdisjoint(got[3]['available']))
+        self.assertTrue(got[4]['locked'])
+        self.assertEqual(got[4],opts[4])
+        row=dict(got[1],id=1,refs=[],speech=t.lines[1].recognized)
+        schema=response_format('plan',dict(rows=[row]),contextual=True)['schema']
+        fields=schema['properties']['items']['properties']['1']['properties']
+        self.assertCountEqual(fields['show']['enum'],got[1]['available'])
+        self.assertEqual(fields['focus']['enum'],[''])
+        self.assertEqual((t,opts),before)
+
+    def test_grounded_labels_do_not_turn_shared_or_uncertain_figures_into_claims(self):
+        texts=['Atlas va Meridian oxirgi 4 ta uchrashuvda g‘alaba qayd etdi.',
+               'Jamoa himoyasida xatolar bor.',
+               'Klub gol urdi va gol o‘tkazdi.',
+               'Himoyada xatolar yo‘q.',
+               'Agar himoyada xatolar bo‘lsa.',
+               'Atlas va Meridian himoyasida xatolar bor.',
+               'Himoyada xatolar bo‘lishi mumkin.',
+               'Atlas va Meridian oxirgi o‘yinda 1:3 hisobida g‘alaba qozondi.']
+        p,t=sample(texts,seconds=14)
+        q,m=run(p,t,['side']*len(texts))
+        self.assertEqual([c.text for c in q.cards],['So‘nggi uchrashuvlar','Himoyadagi xatolar','Urilgan va o‘tkazilgan gollar'])
+        self.assertEqual(m['neutral'],3)
+        for card in q.cards:
+            self.assertFalse(card.visual['metrics'] or card.visual['subject'])
+            self.assertEqual(card.visual['headline'],card.text)
+            self.assertGreater(frame(card).height,50)
+
+    def test_trimmed_timeline_add_selected_once_and_undo(self):
+        from hockey_editor.editing import EditHistory
+        from hockey_editor.football_advice import topic_candidates,with_topics
+        p,t=sample(['Jamoa himoyasida xatolar bor.', 'Mehmonlar gol urdi va gol o‘tkazdi.'])
+        t.sections=[dict(block_id=p.blocks[0].uid,line_start=0,line_count=2,start=0,end=12)]
+        for line in t.lines:line.direction=dict(requested='side',role='analysis',reason='speech')
+        self.assertEqual(topic_candidates(p,t),[])
+        t.edit_baseline={}
+        before=copy.deepcopy(t)
+        candidates=topic_candidates(p,t)
+        self.assertEqual(len(candidates),2)
+        h=EditHistory(t)
+        h.replace(with_topics(p,t,candidates[1:]))
+        self.assertEqual(t,before)
+        self.assertEqual(h.plan.lines,before.lines)
+        self.assertFalse(h.plan.edit_baseline)
+        self.assertEqual([c.line for c in h.plan.cards],[1])
+        self.assertTrue(h.plan.cards[0].visual['approved_topic'])
+        with self.assertRaises(ValueError):with_topics(p,h.plan,candidates)
+        self.assertTrue(h.undo())
+        self.assertEqual(h.plan,before)
+        self.assertTrue(h.redo())
+        self.assertEqual(len(h.plan.cards),1)
+        candidates[0].text='Untrusted'
+        with self.assertRaises(ValueError):with_topics(p,t,candidates)
+        t.video_cuts=[7]
+        self.assertEqual([c.line for c in topic_candidates(p,t)],[0])
+        t.lines[0].text='Edited'
+        self.assertFalse(topic_candidates(p,t))

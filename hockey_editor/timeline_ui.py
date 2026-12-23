@@ -135,7 +135,12 @@ class TimelineEditor:
         self.canvas.bind('<Control-MouseWheel>',lambda e:self.zoom(1.3 if e.delta>0 else 1/1.3,e.x))
         self.canvas.bind('<Button-1>',self.down);self.canvas.bind('<B1-Motion>',self.motion);self.canvas.bind('<ButtonRelease-1>',self.up)
         bottom=ttk.Frame(w,padding=(12,0,12,10));bottom.grid(row=4,column=0,sticky='ew')
-        label=ttk.Label(bottom,textvariable=self.status,wraplength=720,style='Muted.TLabel');label.pack(side='left',fill='x',expand=True)
+        from .football_advice import protected
+        topics=(self.project.profile=='uz_football' and self.project.settings.informative_cards
+                and protected(self.plan) and any(l.direction.get('requested')=='side' for l in self.plan.lines))
+        label=ttk.Label(bottom,textvariable=self.status,wraplength=550 if topics else 720,style='Muted.TLabel')
+        label.pack(side='left',fill='x',expand=True)
+        if topics:button(bottom,'Плашки ИИ',self.add_topics)
         button(bottom,'Применить к проекту',self.apply)
         self.draw();self.poll_id=w.after(80,self.poll);w.grab_set()
         w.bind('<KeyPress>',self.shortcut,add='+')
@@ -461,6 +466,50 @@ class TimelineEditor:
                 if self.change(plan):w.destroy();self.window.grab_set()
             except Exception as e:messagebox.showerror('Telegram',str(e),parent=w)
         ttk.Button(w,text='Добавить',command=add).pack(pady=12)
+
+    def add_topics(self):
+        if self.busy:return
+        from .football_advice import topic_candidates,topic_label,with_topics
+        cards=topic_candidates(self.project,self.plan)
+        if not cards:
+            self.status.set('В сохранённых решениях нет свободных мест для новых тематических плашек.')
+            return
+        w=tk.Toplevel(self.window)
+        w.title('Плашки ИИ');w.transient(self.window);w.grab_set()
+        ttk.Label(w,text='Выберите темы. Проверьте, что слева в кадре есть место.').pack(padx=16,pady=12)
+        row=ttk.Frame(w);row.pack(fill='both',expand=True,padx=16)
+        box=tk.Listbox(row,selectmode='multiple',exportselection=False,width=62,height=min(12,len(cards)))
+        scroll=ttk.Scrollbar(row,command=box.yview)
+        box.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y');box.pack(side='left',fill='both',expand=True)
+        for card in cards:box.insert('end',topic_label(card))
+        def close():
+            w.destroy()
+            self.window.grab_set()
+        def add():
+            if self.busy or not box.curselection():return
+            chosen=[cards[i] for i in box.curselection()]
+            try:
+                new=with_topics(self.project,self.plan,chosen)
+            except ValueError as exc:
+                messagebox.showwarning('Плашки ИИ',str(exc),parent=w)
+                return
+            previous=self.selected
+            self.selected=('card',next(i for i,c in enumerate(new.cards) if c.review_id==chosen[0].review_id))
+            if not self.change(new):
+                self.selected=previous
+                messagebox.showwarning('Плашки ИИ',self.status.get(),parent=w)
+                return
+            close()
+            self.seek(chosen[0].start)
+            self.status.set(f'Добавлено плашек в редакторе — {len(chosen)}. Проверьте и нажмите «Применить к проекту».')
+        footer=ttk.Frame(w);footer.pack(pady=12)
+        add_button=ttk.Button(footer,text='Добавить выбранные',command=add,state='disabled')
+        add_button.pack(side='left',padx=4)
+        ttk.Button(footer,text='Отмена',command=close).pack(side='left',padx=4)
+        box.bind('<<ListboxSelect>>',lambda _:add_button.configure(state='normal' if box.curselection() else 'disabled'))
+        w.protocol('WM_DELETE_WINDOW',close)
+        w.bind('<Escape>',lambda _:close())
 
     def add_card(self):
         if self.busy:return

@@ -106,6 +106,33 @@ def check():
     assert any('Test advice' in c.get('1.0','end') for c in descendants(report) if isinstance(c,tk.Text))
     report.destroy()
     ai_window.tk.call(ai_window.protocol('WM_DELETE_WINDOW'));root.update()
+    # Opt-in only. A trimmed timeline keeps its existing history and no
+    # baseline is recreated, including after applying just one selected card.
+    from hockey_editor.timeline_ui import TimelineEditor
+    words="Jamoa himoyasida xatolar bor."
+    block=Block('Atlas — Meridian',language='uz',sport='football')
+    app.project=Project(profile='uz_football',blocks=[block])
+    line=Line(words,0,4,recognized=words)
+    line.direction=dict(role='analysis',requested='side',reason='speech')
+    app.plan=Plan(0,5,[[0,5]],[line],[],[],[],5,
+                  sections=[dict(kind='analysis',title=block.title,block_id=block.uid,start=0,end=5,line_start=0,line_count=1)])
+    with patch.object(TimelineEditor,'build_preview'):
+        topics=TimelineEditor(app)
+        topics.window.geometry('920x650');root.update()
+        buttons={str(b.cget('text')):b for b in topics.buttons}
+        for name in ('Плашки ИИ','Применить к проекту'):
+            assert buttons[name].winfo_ismapped()
+        buttons['Плашки ИИ'].invoke();root.update()
+        picker=next(c for c in topics.window.winfo_children() if isinstance(c,tk.Toplevel))
+        listing=next(c for c in descendants(picker) if isinstance(c,tk.Listbox))
+        assert listing.size()==1 and 'Himoyadagi xatolar' in listing.get(0)
+        listing.selection_set(0);listing.event_generate('<<ListboxSelect>>');root.update()
+        next(c for c in descendants(picker) if isinstance(c,ttk.Button) and c.cget('text')=='Добавить выбранные').invoke()
+        assert len(topics.plan.cards)==1 and not app.plan.cards and not topics.plan.edit_baseline
+        topics.undo();assert not topics.plan.cards
+        topics.redo();assert len(topics.plan.cards)==1
+        with patch('hockey_editor.timeline_ui.messagebox.askyesnocancel',return_value=False):
+            topics.close()
     app.plan=previous_ai_plan
     app.project=saved_project
     def select_profile(profile):

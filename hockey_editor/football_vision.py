@@ -8,6 +8,7 @@ import json
 import time
 from pathlib import Path
 from .media import Cancelled
+from .football_faces import load_cascade,load_yunet,neural_face
 from .processing_cache import read_json,write_json
 
 
@@ -52,12 +53,15 @@ def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
     if not samples:return {}
     files={path:identity(path) for _,path,*_ in samples}
     key=hashlib.sha256(json.dumps([files,samples,project.settings.mirror_host],sort_keys=True).encode()).hexdigest()
-    target=Path(folder)/("vision-v2-"+key+".json")
+    target=Path(folder)/("vision-v3-"+key+".json")
     cached=read_json(target)
     if (isinstance(cached,dict) and cached and set(cached)=={str(r[0]) for r in samples}
             and all(isinstance(v,dict) for v in cached.values())):
         return {int(k):v for k,v in cached.items()}
-    cascade=cv2.CascadeClassifier(str(Path(cv2.data.haarcascades)/"haarcascade_frontalface_default.xml"))
+    cascade=load_cascade(cv2)
+    if cascade.empty():log('ИИ · Основной детектор лица недоступен. Использую YuNet.')
+    backup=None
+    unavailable=False
     observations={}
     cap=None;current=None
     try:
@@ -81,12 +85,21 @@ def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
             if raw is None:continue
             first=reduced(raw)
             face=measure_face(cv2,cascade,first,raw,deadline)
+            rescued=False
+            if face is None and not unavailable and time.monotonic()<deadline:
+                try:
+                    if backup is None:backup=load_yunet(cv2)
+                    face=neural_face(cv2,backup,raw)
+                    rescued=face is not None
+                except (cv2.error,OSError,ValueError,AttributeError):
+                    unavailable=True
+                    log('ИИ · Резервный детектор YuNet недоступен. Защита кадра включена.')
             del raw
             framing="unknown"
             left="unknown" if face is None else "clear"
             if face is not None:
                 x,y,w,h=map(int,face)
-                framing="tight" if h>78 or y<6 or x<15 or x+w>241 else "medium"
+                framing="tight" if h>78 or y<6 or x<15 or x+w>241 or y+h>144 else "medium"
                 if x<99:left="occupied"
             delta=0
             if dt>=.14:
@@ -97,9 +110,14 @@ def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
             observations[i]=dict(frame=framing,left=left,
                 movement="cut" if delta>42 else "high" if delta>12 else "low",
                 light="dark" if float(first[:,:98].mean())<92 else "bright")
+            if rescued:observations[i]['detector']='yunet'
     finally:
         if cap is not None:cap.release()
-    if observations and len(observations)==len(samples):
+    if observations and len(observations)==len(samples) and not unavailable:
+        # Avoid making an all-miss detector/decoder failure permanent.
+        if all(o['frame']=='unknown' for o in observations.values()):
+            log('ИИ · Лицо не найдено ни в одном кадре. При следующем анализе повторю проверку.')
+            return observations
         try:write_json(target,observations)
         except OSError:pass
     return observations

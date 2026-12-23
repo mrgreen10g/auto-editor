@@ -51,3 +51,41 @@ class ShotCheck(unittest.TestCase):
                 self.assertEqual(observe(),done)
                 self.assertEqual(open_video.call_count,2)
                 self.assertEqual(cap.release.call_count,2)
+
+    def test_packaged_models_load_from_memory_and_neural_boxes_are_conservative(self):
+        from hockey_editor.football_faces import load_cascade,load_yunet,neural_face
+        raw=np.zeros((360,640,3),np.uint8)
+        self.assertFalse(load_cascade(cv2).empty())
+        self.assertIsNone(neural_face(cv2,load_yunet(cv2),raw))
+        detector=Mock()
+        box=[200.,12.,76.,94.,.93]
+        detector.detect.return_value=(1,[box])
+        self.assertEqual(neural_face(cv2,detector,raw),(100,6,38,47))
+        for boxes in ([box,box],[[200,12,76,94,.85]],[[200,12,10,14,.98]]):
+            detector.detect.return_value=(1,boxes)
+            self.assertIsNone(neural_face(cv2,detector,raw))
+
+    def test_stale_misses_and_missing_weights_do_not_disable_next_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)
+            src=directory/'sample.mp4'
+            src.touch()
+            p=Project(host=str(src))
+            samples=[(i,str(src),i,0,0) for i in range(2)]
+            cap=Mock()
+            cap.read.return_value=(True,np.zeros((288,512,3),np.uint8))
+            with patch.object(vision,'sample_times',return_value=samples), \
+                    patch.object(cv2,'VideoCapture',return_value=cap), \
+                    patch.object(vision,'load_cascade',return_value=cv2.CascadeClassifier()), \
+                    patch.object(vision,'load_yunet',side_effect=[OSError(),Mock(),Mock()]) as load, \
+                    patch.object(vision,'neural_face',side_effect=[None,None,(121,20,45,56),(110,3,44,55)]):
+                def observe():
+                    return vision.observe(p,None,directory,threading.Event(),lambda _:None)
+                for _ in range(2):
+                    self.assertTrue(all(v['frame']=='unknown' for v in observe().values()))
+                    self.assertFalse(list(directory.glob('vision-*.json')))
+                done=observe()
+                self.assertEqual([o['frame'] for o in done.values()],['medium','tight'])
+                self.assertTrue(all(o['detector']=='yunet' for o in done.values()))
+                self.assertEqual(done,observe())
+                self.assertEqual((load.call_count,cap.release.call_count),(3,3))

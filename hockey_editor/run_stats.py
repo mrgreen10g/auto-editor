@@ -298,6 +298,8 @@ def report(stages):
                       ('comparisons','Добавлено сравнений'),('clips','Добавлено перебивок'),
                       ('zooms','Выполнено команд ИИ на наезд' if 'actions' in analysis else 'Перестроено интервалов наезда по старому подсчёту'),
                       ('unknown_frame','Крупность кадра не определена, реплик'),
+                      ('frame_unread','Без замера кадра'),('face_missing','Лицо не найдено в кадре'),
+                      ('yunet','Крупность определил резервный детектор YuNet'),
                       ('safety_holds','Защита кадра от наезда, реплик'),('shifted','Перестроено интервалов наезда'),
                       ('rejected','Отклонено действий всех типов')):
         if key=='nominated' and not analysis.get(key) and analysis.get('eligible')==analysis.get('selected'):

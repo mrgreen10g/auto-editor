@@ -128,7 +128,10 @@ def main():
                 reader=Reader(session,tmp,session.config,cancel,print)
                 shortlist(parts,timeline,options,session.config)
                 reader.fast=any(part['fast'] for part in parts)
-                _,choices=select(reader,parts,outline(reader,parts),timeline,{},options)
+                from hockey_editor.football_schedule import shot_options
+                frames={i:dict(frame='medium',movement='low',left='clear') for i in options}
+                offered=shot_options(project,timeline,parts,options,frames)
+                _,choices=select(reader,parts,outline(reader,parts),timeline,frames,offered)
                 report[phase]=dict(reader.stats,seconds=round(time.monotonic()-start,3))
                 print('UZ EXTENDED',phase,report[phase],flush=True)
                 assert len(choices)==19 and reader.stats['sections_seen']==2
