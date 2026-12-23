@@ -47,6 +47,14 @@ class BudgetSession:
     def __exit__(self,*args):
         return self.stack.__exit__(*args)
 
+    def stop_generation(self):
+        """A socket timeout need not cancel llama.cpp's only generation slot.
+        Close it on the owning thread before another cache miss can start it.
+        ExitStack can be reused. Keep the same deadline and request counter.
+        """
+        self.stack.close()
+        self.server = None
+
     def prepare(self):
         if self.cancel.is_set():
             raise Cancelled()
@@ -65,9 +73,17 @@ class BudgetSession:
                 session.spec = self.spec
                 session.deadline = self.deadline
                 self.server = self.stack.enter_context(session)
-            except Exception:
-                self.reason = 'модель не запустилась'
+            except Cancelled:
                 raise
+            except Exception:
+                if self.cancel.is_set():raise Cancelled()
+                if not self.calls:
+                    self.reason = 'модель не запустилась'
+                    raise
+                # A failed restart must not discard already validated groups.
+                self.reason = 'не удалось перезапустить модель'
+                self.log('ИИ · '+self.reason+'. Сохраняю готовые решения.')
+                return False
             return self.prepare()
         return True
 

@@ -131,3 +131,112 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(isolated['episode'],'')
             self.assertEqual(choices[4]['ref'],-1)
             self.assertEqual(choices[5]['ref'],-1)
+
+    def extended(self):
+        p,q=self.episode(n=2,count=10)
+        p.blocks[1].card_overrides['9']='Manual'
+        return p,q
+
+    def extended_pass(self,root,model,*,requests=12):
+        p,q=self.extended()
+        parts=sections(p,q,0)
+        options,_=inputs(p,q,parts)
+        config=dict(tasks=40,context=4096,seconds=480,coverage=2,requests=requests)
+        reader=Reader(model,root,config,threading.Event(),lambda _:None)
+        shortlist(parts,q,options,config)
+        reader.fast=True
+        _,choices=select(reader,parts,outline(reader,parts),q,{},options)
+        return choices,reader.stats
+
+    def test_extended_timeout_defers_one_group_and_reuses_all_replies(self):
+        class Slow(LocalModel):
+            resets=0
+            def stop_generation(self):
+                self.resets+=1
+            def request(self,*args):
+                result=super().request(*args)
+                if len(self.calls)==1:raise TimeoutError()
+                return result
+        model=Slow()
+        with tempfile.TemporaryDirectory() as root:
+            choices,stats=self.extended_pass(root,model)
+            self.assertEqual(set(choices),set(range(19)))
+            self.assertEqual([len(c['rows']) for c in model.calls],[5,5,5,4,5])
+            self.assertEqual(model.calls[-1],model.calls[0])
+            self.assertEqual(model.calls[0]['after'],model.calls[1]['rows'][0]['speech'])
+            self.assertEqual(model.calls[1]['before'],model.calls[0]['rows'][-1]['speech'])
+            self.assertEqual((model.resets,stats['timeouts'],stats['recovered']),(1,1,5))
+            self.assertEqual((stats['missed'],stats['sections_seen']),(0,2))
+            again,warm=self.extended_pass(root,model)
+            self.assertEqual(choices,again)
+            self.assertEqual((warm['requests'],warm['cached']),(0,4))
+            self.assertEqual(len(model.calls),5)
+
+    def test_timeouts_bounded_and_warm_groups_still_available(self):
+        from urllib.error import URLError
+        class Stalled(LocalModel):
+            def request(self,*args):
+                raise URLError(TimeoutError())
+        with tempfile.TemporaryDirectory() as root:
+            self.extended_pass(root,LocalModel())
+            for path in Path(root).glob('plan-*.json'):
+                if json.loads(path.read_text(encoding='utf8'))['items'][0]['id']<15:
+                    path.write_text('{"items":[]}',encoding='utf8')
+            choices,stats=self.extended_pass(root,Stalled())
+            self.assertEqual(set(choices),set(range(15,19)))
+            self.assertEqual((stats['timeouts'],stats['requests'],stats['cached']),(2,2,1))
+            self.assertEqual((stats['skipped'],stats['missed']),(1,15))
+
+    def test_no_retry_over_request_limit_or_on_memory_stop(self):
+        class Slow(LocalModel):
+            reason=''
+            def request(self,*args):
+                result=super().request(*args)
+                if len(self.calls)==1:raise TimeoutError()
+                return result
+        with tempfile.TemporaryDirectory() as root:
+            choices,stats=self.extended_pass(root,Slow(),requests=4)
+            self.assertEqual((len(choices),stats['requests'],stats['recovered']),(14,4,0))
+        with tempfile.TemporaryDirectory() as root:
+            model=Slow()
+            model.reason='мало свободной ОЗУ'
+            choices,stats=self.extended_pass(root,model)
+            self.assertFalse(choices)
+            self.assertEqual((len(model.calls),stats['timeouts']),(1,0))
+
+    def test_legacy_complete_groups_are_read_before_splitting(self):
+        from unittest.mock import patch
+        original=Reader.request
+        def legacy(reader,*args,**kwargs):
+            kwargs.pop('cache_only',None)
+            return original(reader,*args,**kwargs)
+        model=LocalModel()
+        with tempfile.TemporaryDirectory() as root:
+            with patch.object(Reader,'request',legacy):
+                choices,_=self.extended_pass(root,model)
+            self.assertEqual([len(c['rows']) for c in model.calls],[10,9])
+            again,warm=self.extended_pass(root,model)
+            self.assertEqual(choices,again)
+            self.assertEqual((warm['requests'],warm['cached']),(0,2))
+
+    def test_deadline_and_cancellation_stop_a_deferred_retry(self):
+        from unittest.mock import patch
+        from hockey_editor.media import Cancelled
+        request=Reader.request
+        class Slow(LocalModel):
+            def request(self,*args):
+                result=super().request(*args)
+                if len(self.calls)==1:raise TimeoutError()
+                return result
+        def near_deadline(reader,*args,**kwargs):
+            result=request(reader,*args,**kwargs)
+            if reader.stats['requests']==4:reader.expires-=365
+            return result
+        with tempfile.TemporaryDirectory() as root,patch.object(Reader,'request',near_deadline):
+            choices,stats=self.extended_pass(root,Slow())
+            self.assertEqual((len(choices),stats['requests'],stats['recovered']),(14,4,0))
+        class Stopped(LocalModel):
+            def request(self,*args):
+                raise Cancelled()
+        with tempfile.TemporaryDirectory() as root,self.assertRaises(Cancelled):
+            self.extended_pass(root,Stopped())

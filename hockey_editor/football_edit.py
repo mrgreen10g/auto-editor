@@ -152,8 +152,10 @@ def direct(engine,plan):
         links=sum(bool(l.direction.get('reference')) for l in result.lines)
         reader.check()
         counts=dict(reader.stats)
-        partial=bool(counts.get('skipped') or counts.get('failed') or len(choices)<len(rows))
+        recovered=bool(counts.get('recovered'))
+        partial=bool(counts.get('skipped') or counts.get('failed',0)>int(recovered) or len(choices)<len(rows))
         status='частичный анализ' if partial else ('ответы из кеша' if not session.calls else 'анализ завершён')
+        if recovered and not partial:status='анализ завершён после повтора'
         if advisory:
             count=save_advice(engine.cache,project,original,result,choices)
             run_stats.note(ai_status=status,recommendations=count)
@@ -182,7 +184,8 @@ def direct(engine,plan):
         return original
     finally:
         if reader is not None:
-            coverage=('lines_total','eligible','selected','decided','missed','sections_total','sections_seen')
+            coverage=('lines_total','eligible','selected','decided','missed','sections_total','sections_seen',
+                      'timeouts','timeout_seconds','invalid','transport','recovered')
             run_stats.note(calls=session.calls,nominated=reader.stats['nominated'],cached=reader.stats['cached'],
                            failed=reader.stats['failed'],skipped=reader.stats['skipped'],
                            **{k:reader.stats[k] for k in coverage if k in reader.stats})

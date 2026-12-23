@@ -151,7 +151,7 @@ class Reader:
         if self.cancel.is_set():raise Cancelled('Анализ ИИ отменён.')
         return time.monotonic()<self.expires and self.failures<3
 
-    def request(self,stage,instruction,data,budget,reserve=0):
+    def request(self,stage,instruction,data,budget,reserve=0,*,cache_only=False):
         """Read cached replies even on a short budget. Retry invalid outputs next run."""
         self.check()
         body=encode(data)
@@ -161,10 +161,13 @@ class Reader:
         path=self.folder/(stage+'-'+hashlib.sha256(stamp.encode()).hexdigest()+'.json')
         root={'outline':'key','plan':'items','audit':'changes'}[stage]
         cached=read_json(path)
-        if isinstance(cached,dict) and isinstance(cached.get(root),list):
+        if isinstance(cached,dict) and isinstance(cached.get(root),list) and (
+            stage!='plan' or complete_plan(cached[root],data['rows'])
+        ):
             self.stats['cached']+=1
             self.stats[stage]+=1
             return cached[root]
+        if cache_only:return None
         remaining=self.expires-time.monotonic()-reserve
         if (not self.check() or remaining<1 or (self.fast and self.stats['requests']>=self.config.get('requests',6))
                 or (hasattr(self.session,'prepare') and not self.session.prepare())):
@@ -178,12 +181,15 @@ class Reader:
                      max_tokens=budget,temperature=0,response_format=response,
                      chat_template_kwargs={'enable_thinking':False})
         self.stats['requests']+=1
-        timeout=min(90 if self.fast else 120,remaining)
+        # The first long prompt includes uncached instructions and themes.
+        extended=stage=='plan' and self.config.get('coverage',1)>1
+        timeout=min(90 if self.fast and not extended else 120,remaining)
         mailbox=queue.Queue()
         def work():
             try:mailbox.put(self.session.request('/v1/chat/completions',payload,timeout))
             except Exception as exc:mailbox.put(exc)
-        threading.Thread(target=work,daemon=True).start()
+        worker=threading.Thread(target=work,daemon=True)
+        worker.start()
         deadline=time.monotonic()+timeout
         sample=time.monotonic()+1
         try:
@@ -206,9 +212,8 @@ class Reader:
             complete=True
             if stage=='plan':
                 valid=valid_items(value[root],data['rows'])
-                count=sum(v.get('role') in tuple(ROLES) and v.get('show') in SHOW for v in valid.values())
-                if not count:raise ValueError('Нет корректных решений.')
-                complete=count==len(data['rows'])
+                if not any(valid_choice(v) for v in valid.values()):raise ValueError('Нет корректных решений.')
+                complete=complete_plan(value[root],data['rows'])
             if stage=='audit':
                 complete=len(valid_items(value[root],data['rows']))==len(value[root])
             self.stats[stage]+=1
@@ -220,8 +225,26 @@ class Reader:
         except Cancelled:raise
         except Exception as exc:
             self.stats['failed']+=1;self.failures+=1
-            if isinstance(exc,TimeoutError):self.failures=3
-            self.log('ИИ · Сохранена базовая разметка фрагмента. '+str(exc)[:96])
+            if isinstance(exc,TimeoutError) or isinstance(getattr(exc,'reason',None),TimeoutError):
+                if hasattr(self.session,'stop_generation'):
+                    self.session.stop_generation()
+                    worker.join(timeout=1)
+                if getattr(self.session,'reason',''):
+                    self.failures=3
+                    reason=self.session.reason
+                else:
+                    self.stats['timeouts']+=1
+                    self.stats['timeout_seconds']=round(timeout)
+                    # Allow one fresh server, never a loop of stalled CPU jobs.
+                    if self.stats['timeouts']>=2 or worker.is_alive():self.failures=3
+                    reason=f'Нет ответа за {timeout:.0f} с.'
+            elif isinstance(exc,(KeyError,IndexError,ValueError,TypeError)):
+                self.stats['invalid']+=1
+                reason='Некорректный ответ модели.'
+            else:
+                self.stats['transport']+=1
+                reason='Ошибка связи с локальной моделью.'
+            self.log('ИИ · '+reason+' Сохранена базовая разметка фрагмента.')
             return []
 
 
@@ -285,6 +308,15 @@ def valid_items(raw,group):
     return {v['id']:v for v in items if counts[v['id']]==1}
 
 
+def valid_choice(item):
+    return item.get('role') in tuple(ROLES) and item.get('show') in SHOW
+
+
+def complete_plan(items,rows):
+    valid=valid_items(items,rows)
+    return len(valid)==len(rows) and all(valid_choice(v) for v in valid.values())
+
+
 MULTI = """
 Each section is a different analysis. Read related rows in the same section together.
 Reference IDs restart per section. Use only a row's own refs and speech. Do not
@@ -319,6 +351,61 @@ def packets(parts,groups,plan,limit,count,fast):
         context[n]=local
         size+=cost
     if pending:yield pending,context
+
+
+def plan_requests(reader,parts,overview,plan,groups,owner,prior):
+    """Serve old complete batches first. Split long uncached analyses, retaining
+    the immediate neighbours. Finish the other groups before one recovery.
+    """
+    config=reader.config
+    small=config['context']<3072
+    reserve=config['seconds']*.19
+    deferred=None
+    limit=int(config['context']*(.85 if small else 1.15))
+    count=min(config['tasks'],5 if small else 10)
+    episode=clipped(encode(overview),220 if reader.fast else 320 if small else 690)
+    for batch,context in packets(parts,groups,plan,limit,count,reader.fast):
+        a,b=batch[0]['id'],batch[-1]['id']
+        part=parts[owner[a]]
+        ids=part['ids'];keys=part['keys']
+        instruction=CONTEXTUAL if config.get('coverage',1)>1 else DIRECT
+        if len(context)>1:
+            data=dict(sections=context,rows=[dict(row,section=owner[row['id']]) for row in batch])
+            instruction+=MULTI
+        else:
+            base=dict(episode='' if part.get('isolated') else episode,section=part['title'][:80],
+                      kind=part['block'].kind,main=[part['paragraphs'][j][:65] for j in keys[:(2 if small or reader.fast else 4)]])
+            before=plan.lines[a-1].recognized[-100:] if a>ids[0] else ''
+            after=plan.lines[b+1].recognized[:100] if b<ids[-1] else ''
+            previous=[] if reader.fast or part.get('isolated') else prior[-3:]
+            data=dict(base,before=before,after=after,previous=previous,rows=batch)
+        requests=[data]
+        if reader.fast and config.get('coverage',1)>1 and len(batch)>6 and len(context)<=1:
+            cached=reader.request('plan',instruction,data,58*len(batch)+84,cache_only=True)
+            if cached is not None:
+                yield batch,data,instruction,cached
+                continue
+            half=(len(batch)+1)//2
+            left,right=batch[:half],batch[half:]
+            requests=[dict(data,rows=left,after=plan.lines[left[-1]['id']+1].recognized[:100]),
+                      dict(data,rows=right,before=plan.lines[right[0]['id']-1].recognized[-100:])]
+        for payload in requests:
+            rows=payload['rows']
+            before_timeouts=reader.stats['timeouts']
+            result=reader.request('plan',instruction,payload,58*len(rows)+84,reserve=reserve)
+            if reader.fast and reader.stats['timeouts']>before_timeouts and reader.check():
+                deferred=(payload,instruction)
+                continue
+            yield rows,payload,instruction,result
+    if deferred and reader.check():
+        payload,instruction=deferred
+        rows=payload['rows']
+        # Recover missing decisions before spending the reserve on optional review.
+        if (reader.stats['plan'] and reader.stats['requests']<config.get('requests',6)
+                and reader.expires-time.monotonic()>=reader.stats['timeout_seconds']):
+            result=reader.request('plan',instruction,payload,58*len(rows)+84)
+            if result:reader.stats['recovered']=sum(valid_choice(v) for v in valid_items(result,rows).values())
+            yield rows,payload,instruction,result
 
 
 def select(reader,parts,overview,plan,vision,options):
@@ -358,32 +445,14 @@ def select(reader,parts,overview,plan,vision,options):
     reader.stats.update(lines_total=len(plan.lines),
                         eligible=sum(len(p.get('eligible',p['ids'])) for p in parts),
                         selected=len(layout),sections_total=len(set(owner.values())))
-    limit=int(config['context']*(.85 if small else 1.15))
-    count=min(config['tasks'],5 if small else 10)
-    episode=clipped(encode(overview),220 if reader.fast else 320 if small else 690)
-    for batch,context in packets(parts,groups,plan,limit,count,reader.fast):
-        a,b=batch[0]['id'],batch[-1]['id']
-        part=parts[owner[a]]
-        ids=part['ids'];keys=part['keys']
-        instruction=CONTEXTUAL if config.get('coverage',1)>1 else DIRECT
-        if len(context)>1:
-            data=dict(sections=context,rows=[dict(row,section=owner[row['id']]) for row in batch])
-            instruction+=MULTI
-        else:
-            base=dict(episode='' if part.get('isolated') else episode,section=part['title'][:80],
-                      kind=part['block'].kind,main=[part['paragraphs'][j][:65] for j in keys[:(2 if small or reader.fast else 4)]])
-            before=plan.lines[a-1].recognized[-100:] if a>ids[0] else ''
-            after=plan.lines[b+1].recognized[:100] if b<ids[-1] else ''
-            previous=[] if reader.fast or part.get('isolated') else prior[-3:]
-            data=dict(base,before=before,after=after,previous=previous,rows=batch)
-        result=reader.request('plan',instruction,data,58*len(batch)+84,reserve=config['seconds']*.19)
+    for batch,data,instruction,result in plan_requests(reader,parts,overview,plan,groups,owner,prior):
+        part=parts[owner[batch[0]['id']]]
         valid=valid_items(result,batch)
-        missing=[row for row in batch if not (valid.get(row['id'],{}).get('role') in tuple(ROLES)
-                 and valid[row['id']].get('show') in SHOW)]
+        missing=[row for row in batch if not valid_choice(valid.get(row['id'],{}))]
         if missing and valid and not reader.fast and len(batch)>1 and reader.check():
             # One smaller retry, also useful for verbose JSON from small models.
             for subset in pack(missing,config['context'],max(1,len(batch)//2)):
-                retry=dict(base,rows=subset)
+                retry=dict(data,rows=subset)
                 raw=reader.request('plan',instruction,retry,72*len(subset)+80,reserve=config['seconds']*.19)
                 valid.update(valid_items(raw,subset))
         for row in batch:
@@ -404,7 +473,7 @@ def select(reader,parts,overview,plan,vision,options):
             if ref>=0:row['matched']=ref
             row['chosen']=show
             if show!='none' and not part.get('isolated'):prior.append([i,show,focus or row.get('card','')])
-        if valid:reader.log(f'ИИ · Разобрано реплик {len(decisions)} из {sum(len(p["ids"]) for p in parts)}.')
+        if valid:reader.log(f'ИИ · Разобрано реплик {len(decisions)} из {len(layout)}.')
     reader.stats.update(decided=len(decisions),missed=len(layout)-len(decisions),
                         sections_seen=len({owner[i] for i in decisions}))
     return layout,decisions

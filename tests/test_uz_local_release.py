@@ -151,6 +151,54 @@ class Production(unittest.TestCase):
             self.assertEqual(run.stages['cards']['calls'],0)
             self.assertGreater(run.stages['cards']['cached'],0)
 
+    def test_failed_restart_keeps_session_available_for_cache(self):
+        config=dict(model='balanced',threads=4,seconds=600,context=4096,tasks=40,football_mode='extended')
+        with patch.object(local_ai,'configuration',return_value=config),patch.object(local_ai,'free_memory',return_value=None), \
+                patch.object(local_ai,'Session') as start, BudgetSession(threading.Event(),lambda _:None) as session:
+            self.assertTrue(session.prepare())
+            session.request('/test',{},1)
+            session.stop_generation()
+            start.side_effect=OSError()
+            self.assertFalse(session.prepare())
+            self.assertFalse(session.prepare())
+            self.assertIn('перезапустить',session.reason)
+            self.assertEqual(start.call_count,2)
+
+    def test_timeout_releases_server_and_reports_recovery(self):
+        p,q=setup([f'Jamoa {i+1} ta gol urdi.' for i in range(12)])
+        config=dict(model='balanced',threads=4,seconds=600,context=4096,tasks=40,football_mode='extended')
+        events=[]
+        class Server:
+            def __init__(self,cancel):pass
+            def __enter__(self):
+                events.append(('start',self.deadline))
+                return self
+            def __exit__(self,*args):
+                events.append(('stop',self.deadline))
+            def request(self,path,payload,timeout):
+                if len(events)==1:raise TimeoutError('private diagnostics')
+                data=json.loads(payload['messages'][1]['content'])
+                reply={'changes':[]} if 'prior' in data else {
+                    'items':{str(x['id']):dict(role='analysis',ref=-1,show='none',focus='') for x in data['rows']}}
+                return dict(choices=[dict(message=dict(content=json.dumps(reply)))])
+        with tempfile.TemporaryDirectory() as tmp,patch.object(local_ai,'configuration',return_value=config), \
+                patch.object(local_ai,'enabled',return_value=True),patch.object(local_ai,'free_memory',return_value=None), \
+                patch.object(local_ai,'Session',Server),patch('hockey_editor.football_edit.observe',return_value={}):
+            logs=[]
+            e=Engine(p,0,Path(tmp),threading.Event(),logs.append)
+            run=run_stats.Run(None)
+            with run.phase('cards'):
+                enhance(e,q)
+            self.assertEqual([x[0] for x in events],['start','stop','start','stop'])
+            self.assertEqual(len(set(x[1] for x in events)),1)
+            row=run.stages['cards']
+            self.assertEqual((row['decided'],row['missed'],row['failed'],row['timeouts']),(12,0,1,1))
+            self.assertEqual(row['ai_status'],'анализ завершён после повтора')
+            report=run_stats.report(run.stages)
+            self.assertIn('Реплик восстановлено повтором   5',report)
+            self.assertIn('Последний лимит ответа, с   120',report)
+            self.assertNotIn('private diagnostics',report+' '.join(logs))
+
     def test_short_pulse_stays_gentle_and_keeps_studio_headroom(self):
         from hockey_editor.live_player import zoom_at
         from hockey_editor.football_motion import FOCUS_Y

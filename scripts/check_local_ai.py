@@ -104,6 +104,38 @@ def main():
                 print('UZ GROUPS',phase,report[phase],flush=True)
                 assert [choices[i]['ref'] for i in range(16)]==[0,1]*8
                 assert reader.stats['requests']<=(4 if phase=='batch_cold' else 0)
+        # Dense extended analyses used to stop after one slow ten-row answer.
+        # Verify the production limits, real 4B replies and offline reuse.
+        from hockey_editor.football_budget import BudgetSession
+        config.update(tasks=40,seconds=600,football_mode='extended')
+        blocks=[];spans=[];lines=[]
+        for title,phrases in [('Nasaf',narration[:10]),('Buxoro',narration[3:])]:
+            block=Block(title,language='uz',sport='football',script='\n'.join(phrases))
+            blocks.append(block)
+            start=len(lines)
+            for s in phrases:
+                t=6*len(lines)
+                lines.append(Line(s,t,t+5,recognized=s))
+            spans.append(dict(block_id=block.uid,start=start*6,end=len(lines)*6,
+                              line_start=start,line_count=len(phrases)))
+        project=Project(profile='uz_football',blocks=blocks)
+        timeline=Plan(0,114,[[0,114]],lines,[],[],[],114,sections=spans,edit_baseline={'cards':[],'inserts':[]})
+        for phase in ('extended_cold','extended_warm'):
+            start=time.monotonic()
+            parts=sections(project,timeline,0)
+            options,_=inputs(project,timeline,parts)
+            with BudgetSession(cancel,print,len(lines)) as session:
+                reader=Reader(session,tmp,session.config,cancel,print)
+                shortlist(parts,timeline,options,session.config)
+                reader.fast=any(part['fast'] for part in parts)
+                _,choices=select(reader,parts,outline(reader,parts),timeline,{},options)
+                report[phase]=dict(reader.stats,seconds=round(time.monotonic()-start,3))
+                print('UZ EXTENDED',phase,report[phase],flush=True)
+                assert len(choices)==19 and reader.stats['sections_seen']==2
+                if phase=='extended_warm':
+                    assert session.server is None and session.calls==0
+                else:
+                    assert 4<=session.calls<=5
         (root/'local-ai-check.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print('Local AI install and inference passed.',flush=True)
 

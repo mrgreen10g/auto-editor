@@ -287,7 +287,10 @@ def report(stages):
             lines.append(f'{label}   {analysis[key]} из {analysis[total_key]}')
     for key,label in (('calls','Запросы к модели'),('cached','Готовые ответы из кеша'),
                       ('missed','Без решения'),
-                      ('failed','Ошибки запросов'),('skipped','Пропущенные группы'),
+                      ('failed','Ошибки запросов'),('timeouts','Истекло время ожидания ответа'),
+                      ('timeout_seconds','Последний лимит ответа, с'),('invalid','Некорректных ответов'),
+                      ('transport','Ошибок связи с моделью'),('recovered','Реплик восстановлено повтором'),
+                      ('skipped','Пропущенные группы'),
                       ('nominated','Включено по выбору модели'),('evaluated','Обработано реплик'),('proposed','Предложено новых плашек'),
                       ('added','Добавлено плашек, включая полный экран'),
                       ('new_failed','Новых плашек не размещено'),('neutral','Оформлено темой без цифр'),
@@ -297,6 +300,8 @@ def report(stages):
                       ('unknown_frame','Крупность кадра не определена, реплик'),
                       ('safety_holds','Защита кадра от наезда, реплик'),('shifted','Перестроено интервалов наезда'),
                       ('rejected','Отклонено действий всех типов')):
+        if key=='nominated' and not analysis.get(key) and analysis.get('eligible')==analysis.get('selected'):
+            continue
         if key=='evaluated' and 'decided' in analysis:
             continue
         if key in analysis:
