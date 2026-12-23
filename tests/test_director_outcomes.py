@@ -261,6 +261,9 @@ class SavedTopics(unittest.TestCase):
         self.assertTrue({'side','full','cutaway'}.isdisjoint(got[1]['available']))
         self.assertIn('side',got[2]['available'])
         self.assertNotIn('full',got[2]['available'])
+        self.assertEqual(got[2]['side_topic'],'So‘nggi uchrashuvlar')
+        self.assertIn('none',got[2]['available'])
+        self.assertNotIn('side_topic',got[3])
         self.assertTrue({'side','push'}.isdisjoint(got[3]['available']))
         self.assertTrue(got[4]['locked'])
         self.assertEqual(got[4],opts[4])
@@ -270,6 +273,25 @@ class SavedTopics(unittest.TestCase):
         self.assertCountEqual(fields['show']['enum'],got[1]['available'])
         self.assertEqual(fields['focus']['enum'],[''])
         self.assertEqual((t,opts),before)
+
+    def test_topic_is_offered_without_forcing_a_new_card(self):
+        from hockey_editor.football_planner import compact_context
+        from hockey_editor.football_schedule import shot_options
+        p,t=sample(['Jamoa himoyasida xatolar bor.', 'Atlas va Meridian gol urdi.'])
+        parts=sections(p,t,0)
+        opts,_=inputs(p,t,parts)
+        parts[0]['picks']=set(opts)
+        got=shot_options(p,t,parts,opts,{})
+        self.assertNotIn('full',got[0]['available'])
+        self.assertIn('side',got[0]['available'])
+        self.assertNotIn('push',got[0]['available'])
+        self.assertTrue({'side','full'}.isdisjoint(got[1]['available']))
+        data=compact_context(dict(rows=[dict(got[0],id=0,refs=[],shot='unknown')]))
+        row=data['rows'][0]
+        self.assertNotIn('available',row)
+        self.assertEqual(row['side_topic'],'Himoyadagi xatolar')
+        self.assertFalse(run(p,t,['none','none'])[0].cards)
+        self.assertEqual(run(p,t,['side','none'])[0].cards[0].text,row['side_topic'])
 
     def test_grounded_labels_do_not_turn_shared_or_uncertain_figures_into_claims(self):
         texts=['Atlas va Meridian oxirgi 4 ta uchrashuvda g‘alaba qayd etdi.',
@@ -305,6 +327,11 @@ class SavedTopics(unittest.TestCase):
         self.assertEqual(t,before)
         self.assertEqual(h.plan.lines,before.lines)
         self.assertFalse(h.plan.edit_baseline)
+        from hockey_editor.football_motion import position
+        for c in candidates:
+            x,y=position(c)
+            self.assertGreaterEqual(y,450)
+            self.assertLess(y+frame(c).height,700)
         self.assertEqual([c.line for c in h.plan.cards],[1])
         self.assertTrue(h.plan.cards[0].visual['approved_topic'])
         with self.assertRaises(ValueError):with_topics(p,h.plan,candidates)

@@ -229,8 +229,8 @@ def styling(plan,c,action,focus,observation):
 def shot_options(project,plan,parts,options,vision):
     """Filter impossible first cuts, without choosing one or editing the plan.
 
-    The numeric pass accepts no free-form quotes. For those rows rehearse the
-    same card placement and styling used at commit time, on isolated copies.
+    Rehearse placement on isolated copies. A confirmed neutral title is
+    offered to the director as an option, never inserted by this preflight.
     """
     from .football_story import clean
     result=dict(options)
@@ -243,20 +243,28 @@ def shot_options(project,plan,parts,options,vision):
             obs=vision.get(i,{})
             actions=[]
             gap=row['card']=='gap'
-            numeric=bool(re.search(r'\d',clean(line.recognized)))
+            heard=clean(line.recognized)
+            numeric=bool(re.search(r'\d',heard))
+            ready={}
             if row.get('duel'):actions.append('compare')
             if not gap or free_slot(plan,line.start,line.end,4.7):
                 for action in ('side','full'):
                     if action=='side' and obs.get('left')=='occupied':continue
-                    if gap and numeric:
+                    if gap:
                         trial=copy.copy(plan)
                         trial.cards=list(plan.cards)
                         trial.lines=list(plan.lines)
                         trial.lines[i]=copy.copy(line)
                         trial.lines[i].direction={}
                         c=addition(trial,part,i,action,'','')
-                        if c is None:continue
-                        if action=='full':
+                        # Keep the option of a validated literal quote on
+                        # non-numeric speech, except for ambiguous subjects.
+                        if c is None:
+                            reason=trial.lines[i].direction.get('reason')
+                            if numeric or ready or reason in ('subject','promo','removed','repeat'):continue
+                        elif trial.lines[i].direction.get('neutral'):
+                            ready['side_topic']=c.visual['headline']
+                        elif action=='full':
                             styling(trial,c,action,'',obs)
                             if not fullscreen(c):continue
                     actions.append(action)
@@ -266,7 +274,7 @@ def shot_options(project,plan,parts,options,vision):
                 actions.append('push')
             clip=gap and row['footage'] and can_insert
             if clip:actions.append('cutaway')
-            result[i]=dict(row,footage=clip,available=actions+['hold','none'])
+            result[i]=dict(row,footage=clip,available=actions+['hold','none'],**ready)
     return result
 
 

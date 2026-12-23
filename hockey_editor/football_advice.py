@@ -83,6 +83,9 @@ def topic_candidates(project,plan):
             if not line.direction.get('neutral') or c.review_reason:
                 scratch.cards.remove(c)
                 continue
+            # The original video may be offline after trimming. Keep the
+            # title below the usual face area without decoding in the UI.
+            c.visual['anchor_y']=460
             rows.append(c)
     return rows
 
