@@ -95,3 +95,33 @@ class CreativePass(unittest.TestCase):
         fields=session.request.call_args.args[1]['response_format']['schema']['properties']['items']['properties']
         self.assertEqual(set(fields['0']['required']),{'show','ref'})
         self.assertEqual([(v['role'],v['show']) for v in values],[('analysis','full'),('prediction','none')])
+
+    def test_silhouette_does_not_depend_on_the_previous_shot(self):
+        import cv2
+        import numpy as np
+        from hockey_editor.football_tracking import track
+        from hockey_editor.live_timeline import request_key
+        p,t,_,card=sample()
+        source=self.root/'host.mp4'
+        source.touch()
+        p.host=str(source)
+        card.visual.update(layout='side',side='left',scene='fact')
+        detector=Mock()
+        detector.empty.return_value=False
+        detector.detectMultiScale.return_value=[(123,36,52,52)]
+        capture=Mock()
+        capture.get.return_value=30
+        rng=np.random.default_rng(42)
+        image=rng.integers(30,150,size=(180,320,3),dtype=np.uint8)
+        image[36:165,120:180]=rng.integers(58,188,size=(129,60,3),dtype=np.uint8)
+        keys=[]
+        with patch.object(cv2,'VideoCapture',return_value=capture), \
+                patch('hockey_editor.football_faces.load_cascade',return_value=detector), \
+                patch('hockey_editor.football_faces.read_presenter_frame',return_value=image):
+            for seed in (109,41,507):
+                cv2.setRNGSeed(seed)
+                plan=copy.deepcopy(t)
+                track(plan,p,threading.Event(),lambda _:None)
+                self.assertIn('silhouette',plan.cards[0].visual)
+                keys.append(request_key(p,plan))
+        self.assertEqual(len(set(keys)),1)

@@ -97,6 +97,9 @@ def track(plan,project,cancel,log):
                     fx0=max(10,fx-fw//2);fx1=min(310,fx+fw+fw//2)
                     fg[fy:,fx0:fx1]=cv2.GC_PR_FGD
                     fg[fy+fh//4:fy+fh*3//4,fx+fw//4:fx+fw*3//4]=cv2.GC_FGD
+                    # GrabCut seeds k-means from OpenCV's thread-local RNG.
+                    # Make the mask independent of earlier frames and cache hits.
+                    cv2.setRNGSeed(0)
                     cv2.grabCut(image,fg,None,None,None,1,cv2.GC_INIT_WITH_MASK)
                     contours,_=cv2.findContours(fg%2,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
                     body=max(contours,key=cv2.contourArea,default=None)
