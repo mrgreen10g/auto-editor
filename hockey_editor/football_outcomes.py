@@ -18,6 +18,7 @@ REASONS={
     'space':'Недостаточно свободного времени внутри реплики',
     'repeat':'Такой акцент уже есть рядом',
     'removed':'Эта плашка уже была в монтажном плане',
+    'speech_mismatch':'Содержание плашки не подтверждено речью',
     'conflict':'Расхождение со сценарием',
     'camera':'Крупность или движение кадра исключает наезд',
     'disabled':'Наезды отключены',
@@ -68,7 +69,7 @@ def impact(plan,result,choices,changes,zoom,project=None):
     rows={}
     reasons=Counter()
     metrics=dict(proposed=0,added=0,full=0,clips=len(new.inserts)-len(old.inserts),
-                 comparisons=0,rejected=0,evaluated=len(choices),zooms=0,
+                 features=0,comparisons=0,rejected=0,evaluated=len(choices),zooms=0,
                  shifted=max(len(before-after),len(after-before)),safety_holds=0,
                  new_failed=0,neutral=0,adjusted=0,actions=rows)
     for i,choice in choices.items():
@@ -83,18 +84,23 @@ def impact(plan,result,choices,changes,zoom,project=None):
         metrics['proposed']+=int(proposal)
         if not prior:metrics['added']+=len(cards)
         if any(map(fullscreen,cards)) and not any(map(fullscreen,prior)):metrics['full']+=1
-        if info.get('compared'):metrics['comparisons']+=1
+        if info.get('compared') and cards:metrics['comparisons']+=1
+        chart=info.get('feature') and any(fullscreen(c) and c.visual.get('director_feature') for c in cards)
+        if chart:metrics['features']+=1
         if info.get('neutral'):metrics['neutral']+=1
         if info.get('adjusted'):metrics['adjusted']+=1
         if action=='none':continue
         reason=info.get('reason','')
         state='rejected'
-        if action=='check' or info.get('review')=='check':
-            state='review'
+        if info.get('verified')=='mismatch':
+            reason='speech_mismatch'
+        elif action=='check' or info.get('review')=='check':
+            state='kept' if info.get('verified')=='match' else 'review'
         elif action in ('side','full'):
             def matches(items):
                 return any(fullscreen(c)==(action=='full') for c in items)
-            if matches(prior) and matches(cards):state='kept'
+            if chart:state='applied'
+            elif matches(prior) and matches(cards):state='kept'
             elif matches(cards):state='adapted' if info.get('neutral') or info.get('adjusted') else 'applied'
             elif cards and not prior:
                 state='adapted'

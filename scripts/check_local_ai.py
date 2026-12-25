@@ -139,6 +139,28 @@ def main():
                     assert session.server is None and session.calls==0
                 else:
                     assert 4<=session.calls<=5
+        # Verify the same constrained verdicts used for automatic review.
+        # These are generated examples. Never include a real project's text.
+        from hockey_editor.football_review import verify
+        from hockey_editor.review import attach
+        from hockey_editor.timeline import Card
+        same='Atlas 7 ta gol urdi.'
+        different='Atlas 3 ta gol urdi.'
+        block=Block('Atlas — Meridian',language='uz',sport='football',script=same)
+        project=Project(profile='uz_football',blocks=[block])
+        for phase in ('verify_cold','verify_warm'):
+            lines=[Line(same,0,4,recognized=same),Line(same,5,9,recognized=same)]
+            cards=[Card(i*5,i*5+4,'TAHLIL',text,line=i,review_reason='check')
+                   for i,text in enumerate((same,different))]
+            plan=attach(Plan(0,16,[[0,16]],lines,[],cards,[],16),block,project)
+            with BudgetSession(cancel,print,len(lines)) as session:
+                reader=Reader(session,tmp,session.config,cancel,print)
+                counts=verify(reader,project,plan,{})
+                report[phase]=dict(counts,calls=session.calls)
+                print('UZ VERIFY',phase,report[phase],flush=True)
+                assert [c.text for c in plan.cards if c.title=='TAHLIL']==[same]
+                assert counts==dict(review_kept=1,review_removed=1,review_pending=0)
+                assert session.calls==(1 if phase=='verify_cold' else 0)
         (root/'local-ai-check.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print('Local AI install and inference passed.',flush=True)
 

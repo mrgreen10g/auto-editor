@@ -55,7 +55,8 @@ def inputs(project,plan,parts,*,advisory=False):
     from .football_outcomes import cards_by_line
     by_line=cards_by_line(plan)
     baseline={b.get('review_id'):b for b in plan.edit_baseline['cards'] if b.get('review_id')}
-    decisions={r['id'] for r in plan.review_items if r['status']!='pending'}
+    from .football_feature import offer
+    decisions={r['id'] for r in plan.review_items}
     missing=set(baseline)-{c.review_id for c in plan.cards}
     deleted=[baseline[k] for k in missing]
     cuts={i['label'] for i in plan.edit_baseline['inserts']}-{c.label for c in plan.inserts}
@@ -81,6 +82,9 @@ def inputs(project,plan,parts,*,advisory=False):
             if not cards and any(c.line!=i and c.start<=line.start and c.end>=line.end for c in plan.cards):keep=True
             rows[i]=dict(locked=keep,footage=i in clips and not keep,duel=bool(paired and not keep),paired=merge,
                          card=description(cards[0]) if cards else 'gap')
+            if cards and not keep and not advisory:
+                feature=offer(plan,part,i)
+                if feature:rows[i]['feature']=feature
     return rows,clips
 
 
@@ -425,6 +429,9 @@ def schedule(project,original,parts,options,clips,decisions,changes,vision):
                 if not card:continue
                 info['added']=True
             styling(plan,card,action,focus,obs)
+            if action=='full' and options[i].get('feature'):
+                from .football_feature import apply_feature
+                if apply_feature(plan,part,i,card):info['feature']=True
             if action=='full' and not fullscreen(card) and info.get('added') and obs.get('left')=='occupied':
                 plan.cards.remove(card)
                 info.pop('added',None)

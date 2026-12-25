@@ -234,6 +234,11 @@ def preserve_edits(previous,plan):
     old=Plan.from_dict(copy.deepcopy(previous))
     if not old.input_key or old.input_key!=plan.input_key or not old.edit_baseline:return plan
     baseline={c['review_id']:c for c in old.edit_baseline.get('cards',[])}
+    # A model rejection removes the automatic card from the baseline. If a
+    # person then explicitly deletes it, its saved copy is the comparison key.
+    for task in old.review_items:
+        if task['status']=='deleted' and not task.get('auto') and task.get('deleted_card'):
+            baseline.setdefault(task['id'],task['deleted_card'])
     current={c.review_id:c for c in old.cards}
     deleted=set(baseline)-set(current)
     def same_card(old,new):
@@ -272,7 +277,9 @@ def preserve_edits(previous,plan):
         if c.end-c.start<.15:continue
         plan.inserts=[v for v in plan.inserts if clip_key(asdict(v))!=key]
         plan.inserts.append(c)
-    old_tasks={x['id']:x for x in old.review_items}
+    # A fresh automatic pass must reassess the evidence. Only a human
+    # decision survives fresh alignment as a confirmation/deletion.
+    old_tasks={x['id']:x for x in old.review_items if not x.get('auto')}
     ids={x['id'] for x in plan.review_items}
     for item in plan.review_items:
         prior=old_tasks.get(item['id'])
@@ -280,7 +287,9 @@ def preserve_edits(previous,plan):
         authored=current.get(item['id'])
         compatible=card is not None and (item['id'] not in baseline or same_card(baseline.get(item['id']),card)
                      or (authored is not None and same_card(asdict(authored),card)))
-        if prior and prior['status']!='pending' and compatible:item['status']=prior['status']
+        if prior and compatible:
+            if prior.get('manual_pending'):item.update(status='pending',manual_pending=True)
+            elif prior['status']!='pending':item['status']=prior['status']
         if item['id'] in applied_deleted:item['status']='deleted'
     current_ids={c.review_id for c in plan.cards}
     for ident,item in old_tasks.items():
@@ -303,6 +312,12 @@ def resolve(plan,ident,status,*,text=None,start=None,end=None,owner=None):
     result=copy.deepcopy(plan)
     task=next(x for x in result.review_items if x['id']==ident)
     card=next((c for c in result.cards if c.review_id==ident),None)
+    if 'source_pick' in task:
+        # A fresh alignment starts with the original placeholder. Once a person
+        # acts on its replacement, keep that choice as a delta from the source.
+        original=task.pop('source_pick')
+        for item in result.edit_baseline.get('cards',[]):
+            if item.get('review_id')==ident:item['text']=original
     if status=='deleted':
         if card:task['deleted_card']=asdict(card);result.cards.remove(card)
     else:
@@ -319,6 +334,11 @@ def resolve(plan,ident,status,*,text=None,start=None,end=None,owner=None):
         if owner and text is not None:
             for other in result.cards:
                 if other.forecast_id==owner:other.text=text
+    task.pop('auto',None)
+    task.pop('auto_reason',None)
+    task.pop('verdict',None)
+    if status=='pending':task['manual_pending']=True
+    else:task.pop('manual_pending',None)
     task['status']=status;update_task_times(result)
     from .editing import validate_plan
     validate_plan(result)
@@ -418,6 +438,7 @@ def retain_legacy_edits(project):
 def script_context(block,card,line):
     if line and line.text.strip():return line.text
     if block.language!='uz':return card.text
+    if not block.script.strip():return ''
     from .alignment import split_script
     rows=split_script(block.script)
     return max(rows,key=lambda text:SequenceMatcher(None,text.casefold(),card.text.casefold()).ratio()) if rows else card.text

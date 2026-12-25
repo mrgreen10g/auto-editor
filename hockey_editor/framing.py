@@ -73,7 +73,13 @@ def forecast_text(block):
         if block.sport=='hockey':
             from .uz_hockey import classify
         elif block.sport!='combat':from .uzbek import classify
-        for i,line in reversed(list(enumerate(split_script(block.script)))):
+        if block.sport in ('','football') and not block.script.strip():return ''
+        lines=split_script(block.script)
+        if block.sport in ('','football') and block.kind=='analysis':
+            from .football_picks import scripted_pick
+            literal=scripted_pick(block,lines)
+            if literal is not None:return literal
+        for i,line in reversed(list(enumerate(lines))):
             title,text=classify(line)
             if title=='ПРОГНОЗ':return block.card_overrides.get(str(i),text)
         return ''

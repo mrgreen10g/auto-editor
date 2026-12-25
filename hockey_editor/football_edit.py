@@ -11,6 +11,7 @@ from .editing import validate_plan
 from .football_planner import Reader,sections,outline,select,audit
 from .football_schedule import inputs,schedule,summary,commit,intersects
 from .football_vision import observe
+from .football_review import resolve_known,verify,FIXTURES
 from .media import Cancelled
 from .processing_cache import write_json
 from .timeline import format_time,frame
@@ -22,7 +23,7 @@ def match_predictions(reader,plan,parts,decisions):
     from .framing import forecast_text
     from .uz_forecasts import features
     base={c.get('review_id'):c for c in plan.edit_baseline['cards']}
-    protected={t['id'] for t in plan.review_items if t['status']!='pending'}
+    protected={t['id'] for t in plan.review_items if (t['status']!='pending' and t.get('auto_reason')!='pick') or t.get('manual_pending')}
     for part in parts:
         b=part['block']
         if b.kind!='analysis' or part['isolated'] or b.card_overrides or not b.script.strip():continue
@@ -59,7 +60,13 @@ def match_predictions(reader,plan,parts,decisions):
 
 def enhance(engine,plan):
     project=engine.project
-    if project.profile!='uz_football' or not project.settings.informative_cards:return plan
+    if project.profile!='uz_football':return plan
+    if any(c.title in FIXTURES or c.title=='ПРОГНОЗ' for c in plan.cards):
+        candidate=copy.deepcopy(plan)
+        known=resolve_known(project,candidate)
+        if candidate!=plan:plan=candidate
+        run_stats.note(**known)
+    if not project.settings.informative_cards:return plan
     if not local_ai.enabled():
         run_stats.note(ai_status='выключен')
         return plan
@@ -88,7 +95,9 @@ def direct(engine,plan):
         if cancel.is_set():raise Cancelled()
         folder=Path(engine.cache)/'ai-editor'
         parts=sections(project,plan,engine.index)
-        if not parts or not any(l.recognized.strip() for l in plan.lines):
+        pending=not advisory and any(t['status']=='pending' for t in plan.review_items)
+        can_plan=bool(parts and any(l.recognized.strip() for l in plan.lines))
+        if not can_plan and not pending:
             log('ИИ · Нет распознанной речи для планирования.')
             return original
         log('ИИ · Читаю сценарий выпуска и проверяю кадры ведущего.')
@@ -96,17 +105,33 @@ def direct(engine,plan):
             reader=Reader(session,folder,session.config,cancel,log)
             run_stats.note(model=session.config['model'],context=session.config['context'],budget=session.config['seconds'],
                            football_mode=session.config.get('football_mode','fast'))
+            # Resolve existing review tasks before spending the budget on
+            # optional direction. Keep their slots locked even when removed.
             options,clips=inputs(project,plan,parts,advisory=advisory)
             if advisory:protect_intervals(plan,options)
+            reader.fast=sum(len(p['ids']) for p in parts)>10
+            existing={t['id'] for t in plan.review_items}
+            reviewed={}
+            if pending:
+                candidate=copy.deepcopy(plan)
+                reviewed=verify(reader,project,candidate,{})
+                if reviewed['review_kept'] or reviewed['review_removed']:
+                    validate_plan(candidate)
+                    original=plan=candidate
+                    run_stats.note(ai_status='проверка плашек')
+                run_stats.note(**reviewed)
+            if not can_plan:return original
             selected=shortlist(parts,plan,options,session.config)
-            reader.fast=any(part.get('fast') for part in parts)
             if not selected:
-                log('ИИ · Нет свободных реплик для разметки. Модель не запускалась.')
+                log('ИИ · Нет свободных реплик для разметки.')
                 return original
-            run_stats.note(ai_status='нет проверяемых решений')
+            if not (reviewed.get('review_kept') or reviewed.get('review_removed')):
+                run_stats.note(ai_status='нет проверяемых решений')
+            accents=(reader.fast and session.config.get('coverage',1)>1 and
+                     any(options[i].get('feature') for i in selected))
             if reader.fast:
                 overview=outline(reader,parts)
-                selected=cast(reader,parts,plan,options)
+                if not accents:selected=cast(reader,parts,plan,options)
             log(f'ИИ · Для выбора сцен отобрано реплик {len(selected)} из {len(plan.lines)}.')
 
             with ThreadPoolExecutor(max_workers=1) as pool:
@@ -121,7 +146,17 @@ def direct(engine,plan):
             if reader.fast and session.config.get('coverage',1)>1:
                 from .football_schedule import shot_options
                 offered=shot_options(project,plan,parts,options,vision)
+            anchors={}
+            if accents:
+                from .football_accents import choose_accents
+                anchors=choose_accents(reader,parts,plan,offered)
             rows,choices=select(reader,parts,overview,plan,vision,offered)
+            choices.update(anchors)
+            if anchors:
+                reader.stats.update(selected=len(anchors),decided=len(anchors))
+                reader.stats['sections_total']=sum(bool(selected.intersection(p['ids'])) for p in parts)
+                reader.stats['sections_seen']=sum(any(i in choices for i in p['ids']) for p in parts)
+            total=len(rows)+len(anchors)
             if not choices:
                 log('ИИ · Нет проверяемых решений. Сохранена базовая дорожка.')
                 return original
@@ -136,12 +171,9 @@ def direct(engine,plan):
             corrections=audit(reader,parts,source,rows,draft)
             result,touched=schedule(project,source,parts,options,clips,choices,corrections,vision)
             reader.check()
-            # The batch audit already covers the relevant rows. Never start a
-            # second queue of per-card model calls in the production pass.
-            if not advisory and not reader.fast and reader.check() and result.review_items:
-                subset=copy.copy(result)
-                subset.review_items=[t for t in result.review_items if t['status']=='pending'][:1]
-                local_ai.annotate(subset,engine.cache,cancel,log,session=session,deadline=reader.expires)
+            if not advisory:
+                for key,count in verify(reader,project,result,touched,skip=existing).items():
+                    reviewed[key]=reviewed.get(key,0)+count
             reader.check()
         unseen=sum(i not in vision for i in choices)
         undetected=sum(i in vision and vision[i].get('frame','unknown')=='unknown' for i in choices)
@@ -158,12 +190,13 @@ def direct(engine,plan):
         validate_plan(result)
         final=summary(prepared(result,project),project.settings.zoom)
         measured=impact(plan,result,choices,corrections,project.settings.zoom,project)
+        measured.update(reviewed)
         added=measured['added']
         links=sum(bool(l.direction.get('reference')) for l in result.lines)
         reader.check()
         counts=dict(reader.stats)
         recovered=bool(counts.get('recovered'))
-        partial=bool(counts.get('skipped') or counts.get('failed',0)>int(recovered) or len(choices)<len(rows))
+        partial=bool(counts.get('skipped') or counts.get('failed',0)>int(recovered) or len(choices)<total)
         status='частичный анализ' if partial else ('ответы из кеша' if not session.calls else 'анализ завершён')
         if recovered and not partial:status='анализ завершён после повтора'
         if advisory:
@@ -172,7 +205,7 @@ def direct(engine,plan):
             log(f'ИИ · Рекомендаций после обрезки — {count}. Откройте «Посмотреть план ИИ».')
             return original
         run_stats.note(ai_status=status,**measured)
-        log(f'ИИ · Разобрано реплик {len(choices)} из {len(rows)}, сопоставлено со сценарием {links}. '
+        log(f'ИИ · Разобрано реплик {len(choices)} из {total}, сопоставлено со сценарием {links}. '
             f'Новых плашек {added}, новых перебивок {len(result.inserts)-len(plan.inserts)}. '
             f'Проверено групп {counts.get("audit",0)}.')
         if partial:
@@ -182,7 +215,7 @@ def direct(engine,plan):
             write_json(folder/'director.json',dict(version=__version__,mode=session.config.get('football_mode','fast'),stats=counts,impact=measured,frames=len(vision),overview=overview,
                         decisions=choices,review=corrections,draft=draft,final=final,
                         outcomes={i:{k:v for k,v in result.lines[i].direction.items()
-                                     if k in ('action','outcome','reason','adjusted','neutral','safety_hold','focus_issue')}
+                                     if k in ('action','outcome','reason','adjusted','neutral','safety_hold','focus_issue','verified','feature')}
                                   for i in choices}))
         except OSError as exc:log('Не удалось записать отчёт ИИ. '+str(exc)[:88])
         return result
@@ -231,6 +264,9 @@ def timeline_text(plan,zoom,project=None):
         if d.get('reference'):output.append('Сценарий  —  '+d['reference'])
         action='Предложение ИИ  —  '+actions.get(d.get('requested'),'')
         if d.get('review'):action+='   ·   Перепроверка  —  '+actions.get(d['review'],'')
+        if d.get('feature'):action+='   ·   диаграмма'
+        if d.get('verified')=='match':action+='   ·   речь подтверждает плашку'
+        if d.get('verified')=='mismatch':action+='   ·   плашка снята после сверки с речью'
         if d.get('removed'):action+=' (повтор снят)'
         if d.get('cleared'):action+=' (оставлен ведущий)'
         if d.get('outcome') in STATUS:

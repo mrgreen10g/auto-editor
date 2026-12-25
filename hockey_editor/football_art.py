@@ -243,6 +243,9 @@ def fixture(v,p):
 
 def full_scene(v,p):
     im=stadium().copy();d=ImageDraw.Draw(im)
+    if v.get('director_feature'):
+        from .football_feature import render,chart_kind
+        if chart_kind(v.get('metrics',[]))==v['director_feature']:return render(im,v,p)
     if v.get('feature') or v.get('scene')=='spotlight':
         from .football_feature_art import render
         return render(im,v,p)

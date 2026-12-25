@@ -133,7 +133,7 @@ def shortlist(parts,plan,options,config):
                 if fingerprint in seen:
                     continue
                 seen.add(fingerprint)
-            weight = 10*item['footage'] + 9*bool(item.get('duel'))
+            weight = 10*item['footage'] + 9*bool(item.get('duel')) + 8*bool(item.get('feature'))
             weight += 3*bool(re.search(r'\d|ochko|g.alaba|mag.lub|durang|hisob|gol',said))
             weight += 2*(item['card']=='gap') + min(1,len(said)/80)
             weight += 1.5*bool(re.search(r'pressing|himoya|maydon|qarshi|hujum|jarohat|qanot',said))
@@ -211,7 +211,7 @@ def cast(reader,parts,plan,options):
         return selected
 
     def protected(i):
-        return options[i]['footage'] or options[i]['duel']
+        return options[i]['footage'] or options[i]['duel'] or options[i].get('feature')
 
     dense=[p for p in active if len(p['eligible'])>len(p['picks'])
            and not all(protected(i) for i in p['picks'])

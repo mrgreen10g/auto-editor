@@ -72,6 +72,8 @@ def core(text):
 
 
 def bet(text):
+    from .football_picks import EXPLICIT,marked_pick
+    if EXPLICIT.search(text):return marked_pick(text)
     raw=core(text);t=norm(raw)
     total=re.search(r"(\d+(?:[,.]\d+)?)\s*(?:ta)?dan\s+(ko'p|kam)(?:\s+gol)?",t)
     pieces=[]
@@ -88,11 +90,13 @@ def bet(text):
 
 def classify(text):
     t=norm(text).replace("go'l","gol").replace("go'il","gol");is_pick=bool(re.search(r'\b(?:tanlovim|prognozim)\b',t))
+    from .football_picks import EXPLICIT
     market=bool(re.search(r"\b(?:x2|1x)\b|g'alab|(?:ta)?dan (?:ko'p|kam) gol|fora|total|keyingi bosqichga chiq|yutqazma|mag'lub bo'lma",t))
     if re.search(r'\b(?:olmayman|tanlamayman)\b',t):return None,''
     explicit_market=bool(re.search(r"\b(?:1x|x2|p[12])\b|\btotal\b|\d+(?:[,.]\d+)?\s*(?:ta)?dan (?:ko'p|kam) gol",t))
-    if (is_pick and market) or (explicit_market and text==text.upper() and re.search('[A-Z]',text)):
-        return 'ПРОГНОЗ',bet(text)
+    if EXPLICIT.search(text) or (is_pick and market) or (explicit_market and text==text.upper() and re.search('[A-Z]',text)):
+        choice=bet(text)
+        return ('ПРОГНОЗ',choice) if choice else (None,'')
     if re.search(r'\d+:\d+',t) and re.search(r"\bmos\b|o'tadi|yetarli",t):
         return 'УСЛОВИЯ ПРОГНОЗА',', '.join(re.findall(r'\d+:\d+',text))+' — mos keladi'
     if any(s in t for s in ('kamida','kerak',"shart emas",'majburiy emas','qaytar','stavka','tanlovimiz yut')):

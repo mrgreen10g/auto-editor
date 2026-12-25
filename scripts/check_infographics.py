@@ -71,6 +71,45 @@ def check_uz_motion(presenter):
    assert error<12,(presenter,label,error)
   print('UZ FOOTBALL PREVIEW/EXPORT OK',presenter)
 
+def check_director_chart(presenter,text,kind):
+ from dataclasses import asdict
+ from PIL import Image,ImageChops,ImageStat
+ from hockey_editor.football_editorial import decorate
+ from hockey_editor.football_planner import sections
+ from hockey_editor.football_schedule import inputs,schedule,commit
+ from hockey_editor.live_cards import LiveCards
+ from hockey_editor.timeline import Card
+ from hockey_editor.uz_football_facts import visual
+ with tempfile.TemporaryDirectory() as tmp:
+  root=Path(tmp);source=root/'source.mp4'
+  run(['-y','-f','lavfi','-i','color=c=gray:s=1280x720:r=30:d=5','-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','5','-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-c:a','aac',source])
+  block=Block('Atlas — Meridian',language='uz',sport='football',script=text)
+  p=Project(host=str(source),profile='uz_football',presenter=presenter,blocks=[block],settings=Settings(auto_rotate=False,color=False,denoise=False,zoom=False,wobble=False))
+  line=Line(text,.5,4,recognized=text)
+  v=visual(text,'JAMOA FORMASI')
+  card=decorate([Card(.5,4,'JAMOA FORMASI',v['source'],line=0,visual=v)],block,[line])[0]
+  card.review_id='demo'
+  t=Plan(0,5,[(0,5)],[line],[],[card],[],5,edit_baseline={'cards':[asdict(card)],'inserts':[]})
+  parts=sections(p,t,0)
+  options,clips=inputs(p,t,parts)
+  t,changed=schedule(p,t,parts,options,clips,{0:dict(role='analysis',ref=-1,show='full',focus='')},{},{})
+  commit(t,changed)
+  assert t.cards[0].visual.get('director_feature')==kind
+  build=Path('build');build.mkdir(exist_ok=True)
+  out=build/f'football-chart-{kind}.mp4'
+  Engine(p,0,root/'cache',threading.Event()).render(t,out,draft=True)
+  info=probe(out)
+  assert info['audio'] and abs(info['duration']-5)<.1
+  live=LiveCards(p,root/'live')
+  for at in (.8,2,3.8):
+   png=root/'rendered.png'
+   run(['-y','-ss',at,'-i',out,'-frames:v','1',png])
+   with Image.open(png) as im:frame=im.convert('RGB')
+   preview=live.compose(Image.new('RGB',frame.size,(128,128,128)),at,t)
+   error=sum(ImageStat.Stat(ImageChops.difference(frame,preview)).mean)/3
+   assert error<12,(presenter,kind,at,error)
+  print('UZ DIRECTOR CHART OK',presenter,kind)
+
 if __name__=='__main__':
  check()
  check('ru_football_shorts')
@@ -82,3 +121,5 @@ if __name__=='__main__':
  check('uz_combat_shorts')
  check_uz_motion('sardor')
  check_uz_motion('said')
+ check_director_chart('sardor','Atlas 10 ta uchrashuvda 6 ta g‘alaba, 3 ta durang va 1 ta mag‘lubiyat.','form')
+ check_director_chart('said','Atlas 8 ta gol urdi va 3 ta gol o‘tkazdi.','goals')
