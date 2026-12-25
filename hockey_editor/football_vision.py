@@ -8,7 +8,7 @@ import json
 import time
 from pathlib import Path
 from .media import Cancelled
-from .football_faces import load_cascade,load_yunet,neural_face
+from .football_faces import load_cascade,load_yunet,neural_face,read_presenter_frame
 from .processing_cache import read_json,write_json
 
 
@@ -47,13 +47,12 @@ def measure_face(cv2,cascade,small,source,deadline):
 
 def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
     import cv2
-    import numpy as np
     from .host_media import identity
     samples=[r for r in sample_times(project,plan) if ids is None or r[0] in ids]
     if not samples:return {}
     files={path:identity(path) for _,path,*_ in samples}
     key=hashlib.sha256(json.dumps([files,samples,project.settings.mirror_host],sort_keys=True).encode()).hexdigest()
-    target=Path(folder)/("vision-v3-"+key+".json")
+    target=Path(folder)/("vision-v4-"+key+".json")
     cached=read_json(target)
     if (isinstance(cached,dict) and cached and set(cached)=={str(r[0]) for r in samples}
             and all(isinstance(v,dict) for v in cached.values())):
@@ -73,9 +72,8 @@ def observe(project,plan,folder,cancel,log,ids=None,deadline=float('inf')):
                 cap=cv2.VideoCapture(path);current=path
             if not cap.isOpened():continue
             def decode():
-                ok,raw=cap.read()
-                if not ok:return None
-                raw=np.rot90(raw,-int(rotation)//90)
+                raw=read_presenter_frame(cv2,cap,rotation)
+                if raw is None:return None
                 if project.settings.mirror_host:raw=cv2.flip(raw,1)
                 return raw
             def reduced(raw):

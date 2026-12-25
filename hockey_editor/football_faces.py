@@ -3,6 +3,23 @@ import hashlib
 from pathlib import Path
 
 
+def read_presenter_frame(cv2,cap,rotation):
+    """Match FFmpeg's display transform followed by the editor's extra turn.
+
+    OpenCV can return either coded or already oriented pixels. Its FFmpeg
+    backend reports the display correction in clockwise degrees, whereas
+    the project's rotation is measured on the already displayed video.
+    """
+    import numpy as np
+    ok,raw=cap.read()
+    if not ok or raw is None:return None
+    angle=int(rotation or 0)
+    if not cap.get(cv2.CAP_PROP_ORIENTATION_AUTO):
+        turn=cap.get(cv2.CAP_PROP_ORIENTATION_META)
+        if turn in (-270,-180,-90,90,180,270):angle+=int(turn)
+    return np.rot90(raw,-(angle//90)%4)
+
+
 def load_cascade(cv2):
     detector=cv2.CascadeClassifier()
     path=Path(cv2.data.haarcascades)/'haarcascade_frontalface_default.xml'

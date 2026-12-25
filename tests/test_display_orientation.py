@@ -26,6 +26,66 @@ class DisplayOrientationTests(unittest.TestCase):
             self.assertGreater(im.getpixel((180,50))[0],200)
             self.assertGreater(im.getpixel((180,400))[2],200)
 
+    def test_phone_matrix_matches_ffmpeg_for_analysis_and_placement(self):
+        import cv2
+        import numpy as np
+        from hockey_editor.football_faces import read_presenter_frame
+        from hockey_editor.football_motion import VERSION
+        from hockey_editor.football_tracking import track
+        from hockey_editor.football_vision import observe
+        from hockey_editor.timeline import Card
+        with tempfile.TemporaryDirectory() as folder:
+            d=Path(folder)
+            upright=self.make_video(d)
+            host=d/'phone.MOV'
+            run(['-y','-display_rotation:v:0',-90,'-i',upright,'-c','copy',host])
+            run(['-y','-i',host,'-frames:v',1,d/'expected.png'])
+            expected=cv2.imread(str(d/'expected.png'))
+            self.assertEqual(expected.shape,(180,320,3))
+            for auto in (0,1):
+                cap=cv2.VideoCapture(str(host))
+                try:
+                    cap.set(cv2.CAP_PROP_ORIENTATION_AUTO,auto)
+                    actual=read_presenter_frame(cv2,cap,0)
+                    self.assertIsNotNone(actual)
+                    self.assertEqual(actual.shape,expected.shape)
+                    self.assertLess(float(np.mean(cv2.absdiff(actual,expected))),3)
+                finally:cap.release()
+            p=Project(profile='uz_football',host=str(host))
+            c=Card(.1,1.8,'T','Test',line=0,visual=dict(design=VERSION,source='Test',
+                   scene='fact',layout='side',side='left',headline='Test',metrics=[]))
+            plan=Plan(0,2,[(0,2)],[Line('Test',0,2,recognized='Test')],[],[c],[],2)
+            cancel=threading.Event()
+            for mirror in (False,True):
+                p.settings.mirror_host=mirror
+                with patch('hockey_editor.football_vision.measure_face',return_value=(110,30,40,40)) as measure:
+                    observations=observe(p,plan,d,cancel,lambda _:None)
+                    self.assertEqual(observations[0]['frame'],'medium')
+                    image=measure.call_args.args[3]
+                    target=cv2.flip(expected,1) if mirror else expected
+                    self.assertEqual(image.shape,target.shape)
+                    self.assertLess(float(np.mean(cv2.absdiff(image,target))),3)
+            track(plan,p,cancel,lambda _:None)
+            self.assertIn('light',c.visual)
+
+    def test_manual_rotation_is_relative_to_display_and_missing_frames_stay_missing(self):
+        from unittest.mock import Mock
+        import cv2
+        import numpy as np
+        from hockey_editor.football_faces import read_presenter_frame
+        raw=np.arange(18,dtype=np.uint8).reshape((3,2,3))
+        cap=Mock()
+        for auto in (True,False):
+            for turn in (0,90,180,270,-90):
+                cap.get.side_effect={cv2.CAP_PROP_ORIENTATION_AUTO:auto,cv2.CAP_PROP_ORIENTATION_META:turn}.get
+                upright=np.rot90(raw,-turn//90)
+                cap.read.return_value=(True,upright if auto else raw)
+                for extra in (None,0,90,180,270):
+                    result=read_presenter_frame(cv2,cap,extra)
+                    np.testing.assert_array_equal(result,np.rot90(upright,-(extra or 0)//90))
+        cap.read.return_value=(False,None)
+        self.assertIsNone(read_presenter_frame(cv2,cap,0))
+
     def test_camera_rotation_is_applied_once(self):
         with tempfile.TemporaryDirectory() as folder:
             d=Path(folder);upright=self.make_video(d)

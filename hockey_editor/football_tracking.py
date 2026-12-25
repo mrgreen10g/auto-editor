@@ -14,7 +14,7 @@ def track(plan,project,cancel,log):
     captures={};reads={};hits=set()
     try:
         import cv2
-        from .football_faces import load_cascade
+        from .football_faces import load_cascade,read_presenter_frame
         cascade=load_cascade(cv2)
         spans=[];cursor=0
         for row in media_rows(project,plan):
@@ -31,12 +31,12 @@ def track(plan,project,cancel,log):
             if path not in captures:captures[path]=cv2.VideoCapture(path)
             cap=captures[path]
             if not cap.isOpened():continue
-            if (path,sec) not in reads:
+            key=(path,sec,m.get('rotation') or 0)
+            if key not in reads:
                 cap.set(cv2.CAP_PROP_POS_MSEC,1000*sec)
                 def sample():
-                    ok,raw=cap.read()
-                    if not ok:return None
-                    raw=np.rot90(raw,-int(m.get('rotation') or 0)//90)
+                    raw=read_presenter_frame(cv2,cap,m.get('rotation'))
+                    if raw is None:return None
                     if abs(raw.shape[1]/raw.shape[0]-16/9)>.12:return None
                     small=cv2.resize(raw,(320,180),interpolation=cv2.INTER_AREA)
                     if project.settings.mirror_host:small=cv2.flip(small,1)
@@ -77,11 +77,11 @@ def track(plan,project,cancel,log):
                                 last_face=box
                                 drift=np.clip(np.rint(shift*.64),-12,12).astype(int).tolist()
                                 break
-                reads[path,sec]=(image,gray,face,flow,drift,last_gray,last_face)
-            image,gray,face,flow,drift,last_gray,last_face=reads[path,sec]
+                reads[key]=(image,gray,face,flow,drift,last_gray,last_face)
+            image,gray,face,flow,drift,last_gray,last_face=reads[key]
             v=c.visual;w,h=dimensions(v);xx,yy=position(c);x=round(xx/4)
             if face is not None:
-                fx,fy,fw,fh=map(int,face);hits.add((path,sec))
+                fx,fy,fw,fh=map(int,face);hits.add(key)
                 # Protect the face before placing the text. Keep the requested side.
                 boxes=[tuple(map(int,face))]
                 if last_face is not None:boxes.append(tuple(map(int,last_face)))

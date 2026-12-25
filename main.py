@@ -42,7 +42,7 @@ def self_test(report):
     import numpy as np
     from PIL import Image
     import cv2
-    from hockey_editor.football_faces import load_cascade,load_yunet,neural_face
+    from hockey_editor.football_faces import load_cascade,load_yunet,neural_face,read_presenter_frame
     assert not load_cascade(cv2).empty()
     assert neural_face(cv2,load_yunet(cv2),np.zeros((288,512,3),np.uint8)) is None
     with tempfile.TemporaryDirectory(prefix='hockey-check-') as d:
@@ -53,6 +53,13 @@ def self_test(report):
         video=d/'check.mp4'
         run(['-y','-f','lavfi','-i','color=c=blue:s=320x180:r=30:d=0.4','-f','lavfi','-i','anullsrc=r=48000:cl=mono','-t','0.4','-c:v','libx264','-c:a','aac',video])
         assert probe(video)['video']
+        phone=d/'phone.mov'
+        run(['-y','-display_rotation:v:0',-90,'-i',video,'-c','copy',phone])
+        capture=cv2.VideoCapture(str(phone))
+        try:
+            displayed=read_presenter_frame(cv2,capture,0)
+            assert displayed is not None and displayed.shape[:2]==(320,180)
+        finally:capture.release()
         Image.new('RGB',(10,10)).save(d/'image.png')
         synthesize(["O'yinni tahlil qilamiz. Kamida ikkita gol."],d/'uz.wav',threading.Event(),language='uz')
         from faster_whisper import WhisperModel
@@ -72,7 +79,7 @@ def self_test(report):
         import cv2
         for name in ('haarcascade_frontalface_default.xml','haarcascade_eye_tree_eyeglasses.xml'):
             assert not cv2.CascadeClassifier(str(Path(cv2.data.haarcascades)/name)).empty(), name
-    Path(report).write_text(json.dumps({'status':'ok','checks':['google-drive-oauth-runtime','espeak-ru','espeak-uz','audio-alignment','ffmpeg-h264-aac','pillow','whisper-runtime','whisper-audio-decoder','ctranslate2-cpu-int8']+(['bundled-score-ocr'] if sys.platform == 'win32' else [])},indent=2),encoding='utf-8')
+    Path(report).write_text(json.dumps({'status':'ok','checks':['google-drive-oauth-runtime','espeak-ru','espeak-uz','audio-alignment','ffmpeg-h264-aac','opencv-display-rotation','pillow','whisper-runtime','whisper-audio-decoder','ctranslate2-cpu-int8']+(['bundled-score-ocr'] if sys.platform == 'win32' else [])},indent=2),encoding='utf-8')
 
 if __name__=='__main__':
     try:
